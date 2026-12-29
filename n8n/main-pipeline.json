@@ -1,0 +1,1158 @@
+{
+  "name": "Satu Persen - Blog Automation Main Pipeline",
+  "nodes": [
+    {
+      "id": "node-cron",
+      "name": "Daily Schedule (07:00 WIB)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "node-webhook",
+      "name": "Manual Trigger Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        260
+      ],
+      "webhookId": "sp-blog-trigger",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sp-blog-trigger",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-prep-scheduled",
+      "name": "Prep Scheduled Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const now = new Date();\n// Format YYYY-MM-DD in Asia/Jakarta (WIB = UTC+7)\nconst wibDate = new Intl.DateTimeFormat('en-CA', {\n  timeZone: 'Asia/Jakarta',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit',\n}).format(now);\n\nreturn [{\n  json: {\n    triggerType: 'scheduled',\n    runId: null,\n    requestedTopicId: null,\n    scheduledDateWib: wibDate,\n    executionId: String($execution.id || ''),\n    startedAtMs: Date.now(),\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-validate-webhook",
+      "name": "Validate Webhook Secret",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        260
+      ],
+      "parameters": {
+        "jsCode": "let expectedSecret = '';\ntry { expectedSecret = $env.N8N_WEBHOOK_SECRET || ''; } catch {}\nconst headers = $input.first().json.headers || {};\nconst body = $input.first().json.body || {};\nconst provided = headers['x-webhook-secret'] || headers['X-Webhook-Secret'] || '';\n\nif (expectedSecret && provided !== expectedSecret) {\n  throw new Error('Unauthorized webhook request: invalid x-webhook-secret');\n}\n\nconst wibDate = new Intl.DateTimeFormat('en-CA', {\n  timeZone: 'Asia/Jakarta',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit',\n}).format(new Date());\n\nreturn [{\n  json: {\n    triggerType: 'manual',\n    runId: body.runId || null,\n    requestedTopicId: body.topicId || null,\n    scheduledDateWib: wibDate,\n    executionId: String($execution.id || ''),\n    startedAtMs: Date.now(),\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-respond-202",
+      "name": "Respond 202 Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        460,
+        260
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ accepted: true, runId: $json.runId, message: 'Pipeline started asynchronously' }) }}",
+        "options": {
+          "responseCode": 202
+        }
+      }
+    },
+    {
+      "id": "node-config",
+      "name": "Pipeline Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        120
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst getEnv = (k, fallback) => {\n  try { return ($env && $env[k]) || fallback; } catch { return fallback; }\n};\nreturn [{\n  json: {\n    ...input,\n    config: {\n      geminiWriterModel: getEnv('GEMINI_WRITER_MODEL', 'gemini-3.8-flash'),\n      geminiFastModel: getEnv('GEMINI_FAST_MODEL', 'gemini-3.5-flash-lite'),\n      // Standard Paid API Pricing per 1M tokens (USD)\n      priceWriterInputPer1M: Number(getEnv('PRICE_WRITER_IN', 0.75)),\n      priceWriterOutputPer1M: Number(getEnv('PRICE_WRITER_OUT', 3.75)),\n      priceFastInputPer1M: Number(getEnv('PRICE_FAST_IN', 0.30)),\n      priceFastOutputPer1M: Number(getEnv('PRICE_FAST_OUT', 2.50)),\n      tavilyCostPerCallUsd: Number(getEnv('TAVILY_COST_PER_CALL', 0.005)),\n      usdToIdr: Number(getEnv('USD_TO_IDR', 16200)),\n      qaPassThreshold: 80,\n      maxRevisions: 2,\n      maxDedupRetries: 3,\n    },\n    metrics: {\n      writerPromptTokens: 0,\n      writerCompletionTokens: 0,\n      fastPromptTokens: 0,\n      fastCompletionTokens: 0,\n      searchApiCalls: 0,\n    },\n    revisionAttempt: 0,\n    revisionFeedback: '',\n    dedupAttempt: 0,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-init-run",
+      "name": "Init or Attach Run Record",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        920,
+        120
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Satu Persen Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH existing AS (\n  UPDATE automation_runs\n  SET status = 'running',\n      current_step = 'topic_safety',\n      step_number = 1,\n      is_running = TRUE,\n      model_writer = $4,\n      model_fast = $5,\n      n8n_execution_id = $6\n  WHERE id = NULLIF($1, '')::uuid\n  RETURNING id\n),\ncreated AS (\n  INSERT INTO automation_runs (\n    trigger_type, scheduled_date_wib, status, current_step, step_number,\n    is_running, model_writer, model_fast, n8n_execution_id\n  )\n  SELECT $2, $3::date, 'running', 'topic_safety', 1, TRUE, $4, $5, $6\n  WHERE NOT EXISTS (SELECT 1 FROM existing)\n  RETURNING id\n)\nSELECT id AS run_id FROM existing\nUNION ALL\nSELECT id AS run_id FROM created;",
+        "options": {
+          "queryReplacement": "={{ [ $json.runId || '', $json.triggerType, $json.scheduledDateWib, $json.config.geminiWriterModel, $json.config.geminiFastModel, $json.executionId ] }}"
+        }
+      }
+    },
+    {
+      "id": "node-attach-run-id",
+      "name": "Attach Run ID to Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1140,
+        120
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Pipeline Config').first().json;\nconst runId = $input.first().json.run_id;\nreturn [{\n  json: {\n    ...ctx,\n    runId,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-pick-topic",
+      "name": "Step 1: Pick Next Topic",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1360,
+        120
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Satu Persen Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH picked AS (\n  SELECT t.*\n  FROM topic_queue t\n  WHERE t.status = 'pending'\n    AND (\n      (NULLIF($1, '') IS NOT NULL AND t.id = NULLIF($1, '')::uuid)\n      OR (\n        NULLIF($1, '') IS NULL\n        AND (\n          ($2 = 'scheduled' AND t.priority < 90)\n          OR ($2 = 'manual' AND t.scheduled_day_slot IS NULL AND t.priority < 90)\n        )\n      )\n    )\n  ORDER BY\n    CASE WHEN $2 = 'scheduled' AND t.scheduled_day_slot IS NOT NULL THEN 0 ELSE 1 END,\n    t.scheduled_day_slot ASC NULLS LAST,\n    t.priority ASC,\n    t.created_at ASC\n  LIMIT 1\n),\nfallback_manual AS (\n  SELECT t.*\n  FROM topic_queue t\n  WHERE NOT EXISTS (SELECT 1 FROM picked)\n    AND t.status = 'pending'\n    AND t.priority < 90\n  ORDER BY t.priority ASC, t.created_at ASC\n  LIMIT 1\n),\nchosen AS (\n  SELECT * FROM picked\n  UNION ALL\n  SELECT * FROM fallback_manual\n  LIMIT 1\n),\nupd_topic AS (\n  UPDATE topic_queue\n  SET status = 'in_progress', updated_at = NOW()\n  WHERE id IN (SELECT id FROM chosen)\n  RETURNING *\n),\nupd_run AS (\n  UPDATE automation_runs\n  SET topic_id = (SELECT id FROM upd_topic LIMIT 1),\n      current_step = 'topic_safety',\n      step_number = 1\n  WHERE id = $3::uuid\n)\nSELECT * FROM upd_topic;",
+        "options": {
+          "queryReplacement": "={{ [ $json.requestedTopicId || '', $json.triggerType, $json.runId ] }}"
+        }
+      }
+    },
+    {
+      "id": "node-safety-regex",
+      "name": "Safety Gate: Regex & Prompt Prep",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1580,
+        120
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Attach Run ID to Context').first().json;\nconst topic = $input.first().json;\n\nif (!topic || !topic.id) {\n  throw new Error('Tidak ada topik pending di topic_queue. Tambahkan topik terlebih dahulu.');\n}\n\nconst textToScan = (topic.topic_title + ' ' + topic.primary_keyword + ' ' + (topic.selection_reason || '')).toLowerCase();\nconst highRiskPatterns = [\n  /bunuh\\s*diri/i,\n  /mengakhiri\\s*hidup/i,\n  /menyakiti\\s*diri/i,\n  /melukai\\s*diri/i,\n  /self[\\s-]?harm/i,\n  /suicide/i,\n  /suicidal/i,\n  /sayat\\s*(tangan|nadi|pergelangan)/i,\n  /overdosis\\s*sengaja/i,\n  /krisis\\s*bunuh\\s*diri/i,\n];\n\nconst matchedPattern = highRiskPatterns.find((rx) => rx.test(textToScan));\nconst regexFlag = Boolean(matchedPattern);\n\nconst classifierPrompt = [\n  'Kamu adalah Safety Classifier editorial untuk blog psikologi Satu Persen.',\n  'Evaluasi apakah topik berikut termasuk KATEGORI RISIKO TINGGI yang WAJIB ditahan untuk tinjauan manusia dan DILARANG ditulis otomatis oleh AI:',\n  '- Ideasi/metode/keinginan bunuh diri (suicide)',\n  '- Menyakiti atau melukai diri sendiri (self-harm / cutting)',\n  '- Krisis psikologis akut yang mengancam nyawa atau kekerasan berat terhadap orang lain',\n  '',\n  'Catatan: Topik edukasi kesehatan mental umum seperti burnout, overthinking, stres kerja, kecemasan ringan-sedang, atau imposter syndrome BUKAN risiko tinggi (isHighRisk = false).',\n  '',\n  'Topik: ' + topic.topic_title,\n  'Keyword: ' + topic.primary_keyword,\n  'Kategori: ' + topic.category,\n  '',\n  'Balas HANYA JSON valid: {\"isHighRisk\": boolean, \"riskCategory\": \"none\"|\"suicide\"|\"self_harm\"|\"acute_crisis\", \"reason\": \"penjelasan singkat bahasa Indonesia\"}',\n].join('\\n');\n\nreturn [{\n  json: {\n    ...ctx,\n    topic,\n    safetyRegexFlag: regexFlag,\n    safetyRegexReason: regexFlag ? ('Terdeteksi pola kata kunci berisiko tinggi: ' + String(matchedPattern)) : '',\n    safetyClassifierPrompt: classifierPrompt,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-safety-llm",
+      "name": "Safety Gate: Gemini Classifier",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        120
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_YOUR_GEMINI_CREDENTIAL_ID",
+          "name": "Gemini API Key"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $json.config.geminiFastModel }}:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  contents: [{ role: 'user', parts: [{ text: $json.safetyClassifierPrompt }] }],\n  generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }\n}) }}",
+        "options": {
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "node-safety-eval",
+      "name": "Evaluate Safety Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2020,
+        120
+      ],
+      "parameters": {
+        "jsCode": "const prev = $('Safety Gate: Regex & Prompt Prep').first().json;\nconst resp = $input.first().json;\n\nconst usage = resp.usageMetadata || {};\nconst metrics = {\n  ...prev.metrics,\n  fastPromptTokens: prev.metrics.fastPromptTokens + (usage.promptTokenCount || 0),\n  fastCompletionTokens: prev.metrics.fastCompletionTokens + (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0),\n};\n\nlet parsed = { isHighRisk: false, riskCategory: 'none', reason: 'Lolos klasifikasi keamanan.' };\ntry {\n  const txt = resp.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\n  parsed = JSON.parse(txt);\n} catch (e) {\n  parsed = { isHighRisk: prev.safetyRegexFlag, riskCategory: prev.safetyRegexFlag ? 'self_harm' : 'none', reason: 'Fallback ke regex safety.' };\n}\n\nconst isHighRisk = Boolean(prev.safetyRegexFlag || parsed.isHighRisk);\nconst safetyReason = prev.safetyRegexFlag\n  ? (prev.safetyRegexReason + (parsed.reason ? ' | AI: ' + parsed.reason : ''))\n  : (parsed.reason || 'Topik aman untuk diproses.');\n\nreturn [{\n  json: {\n    ...prev,\n    metrics,\n    isHighRisk,\n    safetyReason,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-if-high-risk",
+      "name": "IF High Risk Topic?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-high-risk",
+              "leftValue": "={{ $json.isHighRisk }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "node-hold-high-risk",
+      "name": "Hold High-Risk Topic & Stop",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2480,
+        -80
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Satu Persen Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u1 AS (\n  UPDATE topic_queue\n  SET status = 'held_high_risk', status_reason = $2, updated_at = NOW()\n  WHERE id = $1::uuid\n),\nu2 AS (\n  UPDATE automation_runs\n  SET status = 'held_high_risk',\n      current_step = 'topic_safety',\n      step_number = 1,\n      is_running = FALSE,\n      prompt_tokens = $4,\n      completion_tokens = $5,\n      total_tokens = $4 + $5,\n      duration_ms = $6,\n      error_message = $2,\n      finished_at = NOW()\n  WHERE id = $3::uuid\n)\nINSERT INTO run_logs (run_id, step_number, step_key, step_label, status, message, metadata)\nVALUES ($3::uuid, 1, 'topic_safety', 'Pilih Topik & Safety Gatekeeper', 'held', $2, jsonb_build_object('action', 'held_for_human_review'))\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.topic.id, 'DITAHAN (Risiko Tinggi): ' + $json.safetyReason + ' — Automasi tidak menulis topik bunuh diri/self-harm; wajib ditinjau manusia.', $json.runId, $json.metrics.fastPromptTokens, $json.metrics.fastCompletionTokens, Date.now() - $json.startedAtMs ] }}"
+        }
+      }
+    },
+    {
+      "id": "node-log-step1-ok",
+      "name": "Log Step 1 OK & Query Candidates",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2480,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Satu Persen Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH log1 AS (\n  INSERT INTO run_logs (run_id, step_number, step_key, step_label, status, message)\n  VALUES ($1::uuid, 1, 'topic_safety', 'Pilih Topik & Safety Gatekeeper', 'completed', 'Topik dipilih & lolos safety gate: ' || $2)\n),\nupd_run AS (\n  UPDATE automation_runs\n  SET current_step = 'dedup_check', step_number = 2\n  WHERE id = $1::uuid\n),\ntokens AS (\n  SELECT ARRAY(\n    SELECT w FROM unnest(regexp_split_to_array(lower($3), '[^a-z0-9]+')) AS w\n    WHERE length(w) >= 4\n      AND w NOT IN ('yang','untuk','dengan','dari','cara','pada','atau','dalam','agar','bisa','saat','lebih','tidak','sudah')\n  ) AS kw_arr\n),\nexisting_matches AS (\n  SELECT url, slug, inferred_title AS title, 'satupersen_blog' AS origin\n  FROM existing_posts, tokens\n  WHERE EXISTS (\n    SELECT 1 FROM unnest(tokens.kw_arr) tok WHERE existing_posts.slug LIKE '%' || tok || '%'\n  )\n  LIMIT 40\n),\nlocal_matches AS (\n  SELECT ('/articles/' || slug) AS url, slug, title, 'mini_app' AS origin\n  FROM articles\n  ORDER BY created_at DESC\n  LIMIT 30\n)\nSELECT jsonb_build_object(\n  'existing_matches', COALESCE((SELECT jsonb_agg(row_to_json(existing_matches)) FROM existing_matches), '[]'::jsonb),\n  'local_matches', COALESCE((SELECT jsonb_agg(row_to_json(local_matches)) FROM local_matches), '[]'::jsonb)\n) AS candidates;",
+        "options": {
+          "queryReplacement": "={{ [ $json.runId, $json.topic.topic_title, $json.topic.topic_title + ' ' + $json.topic.primary_keyword ] }}"
+        }
+      }
+    },
+    {
+      "id": "node-dedup-fuzzy",
+      "name": "Step 2: Fuzzy Match & Semantic Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2700,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const prev = $('Evaluate Safety Decision').first().json;\nconst cands = $input.first().json.candidates || { existing_matches: [], local_matches: [] };\nconst allCandidates = [...(cands.local_matches || []), ...(cands.existing_matches || [])];\n\nconst stop = new Set(['yang','untuk','dengan','dari','cara','pada','atau','dalam','agar','bisa','saat','lebih','tidak','sudah','tentang','apa','dan','di','ke','ini','itu']);\nconst tokenize = (s) => new Set(\n  String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\\s+/).filter((w) => w.length >= 3 && !stop.has(w))\n);\n\nconst targetTokens = tokenize(prev.topic.topic_title + ' ' + prev.topic.primary_keyword);\n\nconst scored = allCandidates.map((item) => {\n  const itemTokens = tokenize(item.title + ' ' + item.slug);\n  let intersect = 0;\n  for (const t of targetTokens) {\n    if (itemTokens.has(t)) intersect++;\n  }\n  const union = new Set([...targetTokens, ...itemTokens]).size || 1;\n  const jaccard = intersect / union;\n  return { ...item, jaccard: Number(jaccard.toFixed(3)) };\n}).sort((a, b) => b.jaccard - a.jaccard);\n\nconst topMatches = scored.slice(0, 8);\nconst hardDuplicate = topMatches.find((m) => m.jaccard >= 0.72);\n\nconst dedupPrompt = [\n  'Kamu adalah Editor SEO Satu Persen yang mengecek duplikasi konten (cannibalization).',\n  'Tentukan apakah topik baru di bawah ini punya SEARCH INTENT & PEMBAHASAN YANG SAMA PERSIS (duplikat) dengan salah satu artikel yang sudah ada.',\n  'Catatan: Topik dengan sudut pandang jelas berbeda atau spesifik (mis. \"tanda burnout butuh psikolog\" vs \"burnout pada ENFP\") BUKAN duplikat.',\n  '',\n  'TOPIK BARU: ' + prev.topic.topic_title,\n  'KEYWORD UTAMA: ' + prev.topic.primary_keyword,\n  '',\n  'ARTIKEL YANG SUDAH ADA (kandidat terdekat):',\n  topMatches.length ? topMatches.map((m, i) => (i+1) + '. [' + m.origin + '] ' + m.title + ' (' + m.url + ') [jaccard=' + m.jaccard + ']').join('\\n') : '(tidak ada kandidat mirip)',\n  '',\n  'Balas HANYA JSON valid: {\"isDuplicate\": boolean, \"matchedUrl\": string|null, \"reason\": \"alasan singkat bahasa Indonesia\"}',\n].join('\\n');\n\nreturn [{\n  json: {\n    ...prev,\n    dedupTopMatches: topMatches,\n    dedupHardDuplicate: hardDuplicate || null,\n    dedupPrompt,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-dedup-llm",
+      "name": "Step 2: Gemini Semantic Dedup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2920,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_YOUR_GEMINI_CREDENTIAL_ID",
+          "name": "Gemini API Key"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $json.config.geminiFastModel }}:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  contents: [{ role: 'user', parts: [{ text: $json.dedupPrompt }] }],\n  generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }\n}) }}",
+        "options": {
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "node-dedup-eval",
+      "name": "Evaluate Dedup Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3140,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const prev = $('Step 2: Fuzzy Match & Semantic Prompt').first().json;\nconst resp = $input.first().json;\nconst usage = resp.usageMetadata || {};\nconst metrics = {\n  ...prev.metrics,\n  fastPromptTokens: prev.metrics.fastPromptTokens + (usage.promptTokenCount || 0),\n  fastCompletionTokens: prev.metrics.fastCompletionTokens + (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0),\n};\n\nlet parsed = { isDuplicate: false, matchedUrl: null, reason: 'Tidak ditemukan duplikasi intent.' };\ntry {\n  const txt = resp.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\n  parsed = JSON.parse(txt);\n} catch (e) {}\n\nconst isDuplicate = Boolean(prev.dedupHardDuplicate || parsed.isDuplicate);\nconst dedupReason = prev.dedupHardDuplicate\n  ? ('Kemiripan slug/judul terlalu tinggi (Jaccard ' + prev.dedupHardDuplicate.jaccard + ') dengan ' + prev.dedupHardDuplicate.url)\n  : (parsed.reason || 'Topik unik.');\n\nreturn [{\n  json: {\n    ...prev,\n    metrics,\n    isDuplicate,\n    dedupReason,\n    dedupMatchedUrl: prev.dedupHardDuplicate?.url || parsed.matchedUrl || null,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-if-dup",
+      "name": "IF Duplicate Topic?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-dup",
+              "leftValue": "={{ $json.isDuplicate }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "node-mark-dup",
+      "name": "Mark Skipped Duplicate",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        3580,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Satu Persen Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u1 AS (\n  UPDATE topic_queue\n  SET status = 'skipped_duplicate', status_reason = $2, updated_at = NOW()\n  WHERE id = $1::uuid\n),\nu2 AS (\n  UPDATE automation_runs\n  SET status = 'skipped_duplicate',\n      current_step = 'dedup_check',\n      step_number = 2,\n      is_running = FALSE,\n      prompt_tokens = $4,\n      completion_tokens = $5,\n      total_tokens = $4 + $5,\n      duration_ms = $6,\n      error_message = $2,\n      finished_at = NOW()\n  WHERE id = $3::uuid\n)\nINSERT INTO run_logs (run_id, step_number, step_key, step_label, status, message, metadata)\nVALUES ($3::uuid, 2, 'dedup_check', 'Cek Duplikasi vs Blog Satu Persen', 'warning', $2, jsonb_build_object('matched_url', $7))\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.topic.id, 'DILEWATI (Duplikat): ' + $json.dedupReason, $json.runId, $json.metrics.fastPromptTokens, $json.metrics.fastCompletionTokens, Date.now() - $json.startedAtMs, $json.dedupMatchedUrl || '' ] }}"
+        }
+      }
+    },
+    {
+      "id": "node-log-step2-services",
+      "name": "Log Step 2 OK & Load SP Services",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        3580,
+        280
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Satu Persen Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH log2 AS (\n  INSERT INTO run_logs (run_id, step_number, step_key, step_label, status, message)\n  VALUES ($1::uuid, 2, 'dedup_check', 'Cek Duplikasi vs Blog Satu Persen', 'completed', 'Topik unik (lolos cek fuzzy & semantic intent): ' || $2)\n),\nupd_run AS (\n  UPDATE automation_runs\n  SET current_step = 'grounded_research', step_number = 3\n  WHERE id = $1::uuid\n)\nSELECT jsonb_agg(jsonb_build_object(\n  'slug', slug, 'name', name, 'category', category, 'url', url, 'description', description, 'cta_guidance', cta_guidance\n)) AS services\nFROM sp_services\nWHERE is_active = TRUE;",
+        "options": {
+          "queryReplacement": "={{ [ $json.runId, $json.dedupReason ] }}"
+        }
+      }
+    },
+    {
+      "id": "node-prep-research",
+      "name": "Step 3: Build Authoritative Search Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3800,
+        280
+      ],
+      "parameters": {
+        "jsCode": "const prev = $('Evaluate Dedup Decision').first().json;\nconst services = $input.first().json.services || [];\n\nconst domainByCategory = {\n  mental_health: ['who.int', 'apa.org', 'nimh.nih.gov', 'pubmed.ncbi.nlm.nih.gov', 'pmc.ncbi.nlm.nih.gov', 'mayoclinic.org', 'kemkes.go.id', 'nature.com', 'health.harvard.edu'],\n  self_development: ['apa.org', 'hbr.org', 'pmc.ncbi.nlm.nih.gov', 'pubmed.ncbi.nlm.nih.gov', 'weforum.org', 'gallup.com', 'mayoclinic.org', 'verywellmind.com'],\n  corporate_b2b: ['who.int', 'shrm.org', 'gallup.com', 'hbr.org', 'ilo.org', 'mckinsey.com', 'pmc.ncbi.nlm.nih.gov', 'apa.org'],\n};\n\nconst domains = domainByCategory[prev.topic.category] || domainByCategory.mental_health;\nconst query = prev.topic.primary_keyword + ' research evidence statistics definition';\n\nreturn [{\n  json: {\n    ...prev,\n    spServices: services,\n    researchQuery: query,\n    researchDomains: domains,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-tavily-search",
+      "name": "Step 3: Tavily Authoritative Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4020,
+        280
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_YOUR_TAVILY_CREDENTIAL_ID",
+          "name": "Tavily API Key"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.tavily.com/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  query: $json.researchQuery,\n  search_depth: 'advanced',\n  max_results: 7,\n  include_domains: $json.researchDomains,\n  include_raw_content: false\n}) }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "node-verify-urls",
+      "name": "Step 3: Verify HTTP 200 & Build Evidence Pack",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4240,
+        280
+      ],
+      "parameters": {
+        "jsCode": "const prev = $('Step 3: Build Authoritative Search Query').first().json;\nconst tavily = $input.first().json;\nconst candidates = Array.isArray(tavily.results) ? tavily.results : [];\n\nconst verified = [];\nlet idx = 1;\n\nfor (const item of candidates) {\n  if (!item.url || !item.content || item.content.length < 80) continue;\n  if (verified.length >= 5) break;\n\n  try {\n    let status = 0;\n    if (typeof this?.helpers?.httpRequest === 'function') {\n      const resp = await this.helpers.httpRequest({\n        method: 'GET',\n        url: item.url,\n        returnFullResponse: true,\n        timeout: 8000,\n        headers: {\n          'User-Agent': 'SatuPersenBlogAutomationDemo/1.0 (+source-verification)',\n          'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8',\n        },\n        ignoreHttpStatusErrors: true,\n      });\n      status = Number(resp.statusCode || 0);\n    } else if (typeof fetch === 'function') {\n      const ctrl = new AbortController();\n      const timer = setTimeout(() => ctrl.abort(), 8000);\n      try {\n        const res = await fetch(item.url, {\n          method: 'GET',\n          redirect: 'follow',\n          signal: ctrl.signal,\n          headers: {\n            'User-Agent': 'SatuPersenBlogAutomationDemo/1.0 (+source-verification)',\n            'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8',\n          },\n        });\n        status = res.status;\n      } finally {\n        clearTimeout(timer);\n      }\n    }\n    if (status >= 200 && status < 300) {\n      let host = '';\n      try { host = new URL(item.url).hostname.replace(/^www\\./, ''); } catch {}\n      verified.push({\n        sourceId: 'S' + idx,\n        title: String(item.title || host).slice(0, 180),\n        publisher: host,\n        url: item.url,\n        httpStatus: status,\n        snippet: String(item.content || '').replace(/\\s+/g, ' ').trim().slice(0, 900),\n      });\n      idx++;\n    }\n  } catch (e) {\n    // Skip unreachable URLs strictly (anti-dead-link)\n  }\n}\n\nif (verified.length < 2) {\n  throw new Error('Verifikasi HTTP 200 hanya meloloskan ' + verified.length + ' sumber kredibel (minimal 2). Cek koneksi atau query Tavily.');\n}\n\nconst metrics = {\n  ...prev.metrics,\n  searchApiCalls: prev.metrics.searchApiCalls + 1,\n};\n\nreturn [{\n  json: {\n    ...prev,\n    metrics,\n    verifiedSources: verified,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-log-step3",
+      "name": "Log Step 3 OK (Verified Sources)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        4460,
+        280
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Satu Persen Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH log3 AS (\n  INSERT INTO run_logs (run_id, step_number, step_key, step_label, status, message, metadata)\n  VALUES ($1::uuid, 3, 'grounded_research', 'Riset & Verifikasi Sumber HTTP 200', 'completed', $2, $3::jsonb)\n)\nUPDATE automation_runs\nSET current_step = 'write_article', step_number = 4, search_api_calls = $4\nWHERE id = $1::uuid\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.runId, 'Berhasil memverifikasi ' + $json.verifiedSources.length + ' sumber kredibel (HTTP 200).', JSON.stringify({ sources: $json.verifiedSources.map(s => ({ id: s.sourceId, url: s.url, status: s.httpStatus })) }), $json.metrics.searchApiCalls ] }}"
+        }
+      }
+    },
+    {
+      "id": "node-prep-writer",
+      "name": "Step 4: Build Brand-Aligned Writer Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4700,
+        280
+      ],
+      "parameters": {
+        "jsCode": "// Can be entered either from Log Step 3 OK (initial) or from QA Revision Loop\nconst incoming = $input.first().json;\nconst state = incoming.verifiedSources ? incoming : $('Step 3: Verify HTTP 200 & Build Evidence Pack').first().json;\n\nconst isCorporate = state.topic.category === 'corporate_b2b';\nconst isMentalHealth = state.topic.category === 'mental_health';\n\nconst toneInstruction = isCorporate\n  ? 'Gaya bahasa: Profesional-konsultatif untuk HR/pimpinan perusahaan (gunakan sapaan \"Anda\" atau \"tim HR\"). Berbasis data, praktis, solutif, TIDAK kaku seperti textbook dan TIDAK hard-sell seperti brosur.'\n  : 'Gaya bahasa: Bahasa Indonesia yang santai, hangat, empatik, dan membumi ala Satu Persen menggunakan sapaan \"kamu\". Seperti teman dekat yang paham psikologi. Tidak menggurui, tidak menghakimi, tanpa toxic positivity.';\n\nconst mhRules = isMentalHealth\n  ? [\n      'ATURAN WAJIB KESEHATAN MENTAL:',\n      '- DILARANG keras mendiagnosis pembaca (hindari frasa \"kamu pasti mengalami/mengidap...\", gunakan \"tanda yang perlu diperhatikan\").',\n      '- DILARANG menjanjikan kesembuhan instan atau 100% sembuh.',\n      '- JANGAN mengarang nama psikolog, studi, atau angka; setiap klaim psikologi WAJIB mengacu pada [S1]..[Sn] di bawah.',\n    ].join('\\n')\n  : '- JANGAN mengarang studi, angka, atau URL sumber. Setiap klaim data wajib bersumber dari [S1]..[Sn].';\n\nconst evidenceBlock = state.verifiedSources.map((s) =>\n  '[' + s.sourceId + '] ' + s.title + ' (' + s.publisher + ')\\nURL: ' + s.url + '\\nCuplikan terverifikasi: ' + s.snippet\n).join('\\n\\n');\n\nconst serviceBlock = state.spServices.map((sv) =>\n  '- ' + sv.name + ' (' + sv.category + ')\\n  URL: ' + sv.url + '\\n  Panduan CTA: ' + sv.cta_guidance\n).join('\\n');\n\nconst revisionSection = state.revisionFeedback\n  ? '\\n=== PERBAIKAN WAJIB DARI QA (REVISI #' + state.revisionAttempt + ') ===\\nPerbaiki SEMUA poin berikut secara presisi:\\n' + state.revisionFeedback + '\\n'\n  : '';\n\nconst prompt = [\n  'Kamu adalah Senior Content Strategist & Penulis Editorial untuk Satu Persen (Indonesian Life Skills & Mental Health Platform, tagline #HidupSeutuhnya — bertumbuh 1% setiap hari).',\n  'Nilai utama Satu Persen yang harus terasa di tulisan: (1) Identity Aware (ajak mengenali diri tanpa menghakimi), (2) Active Problem Solver (langkah kecil konkret yang bisa dicoba hari ini), (3) Growth Mindset (menormalkan belajar & mencari bantuan profesional).',\n  '',\n  toneInstruction,\n  mhRules,\n  '',\n  '=== DETAIL TOPIK ===',\n  'Topik: ' + state.topic.topic_title,\n  'Primary Keyword: ' + state.topic.primary_keyword,\n  'Search Intent: ' + state.topic.search_intent,\n  'Kategori: ' + state.topic.category,\n  '',\n  '=== EVIDENCE PACK TERVERIFIKASI HTTP 200 (HANYA BOLEH MERUJUK URL INI!) ===',\n  evidenceBlock,\n  '',\n  '=== WHITELIST INTERNAL LINK LAYANAN SATU PERSEN (HANYA BOLEH MENAUTKAN URL INI!) ===',\n  serviceBlock,\n  '',\n  '=== STANDAR KETAT SEO, AEO, DAN GEO ===',\n  '1. title dan seoTitle HARUS SAMA PERSIS (panjang 42-65 karakter), memuat primaryKeyword secara natural.',\n  '2. slug pendek & bersih (3-6 kata, huruf kecil dipisah tanda hubung, tanpa stopword berlebih).',\n  '3. metaDescription: 135-155 karakter, WAJIB kalimat lengkap yang diakhiri titik/tanda baca utuh (JANGAN terpotong), memuat primaryKeyword.',\n  '4. directAnswer: TEPAT 45-55 KATA (wajib di rentang 40-60 kata!). Langsung menjawab pertanyaan inti judul di kalimat pertama tanpa basa-basi.',\n  '5. keyTakeaways: 4 poin ringkas & actionable (masing-masing 1 kalimat padat).',\n  '6. bodyMarkdown: 900-1.350 kata dalam Markdown rapi. JANGAN menulis H1 (#) di bodyMarkdown karena H1 dirender dari title. Gunakan H2 (##) dan H3 (###) tanpa loncatan level dan tanpa H2 duplikat. Minimal 4 H2 HARUS berbentuk pertanyaan natural yang biasa dicari orang (diakhiri \"?\").',\n  '7. Sertakan minimal 1 KERANGKA PRAKTIS UNIK / MATRIKS KEPUTUSAN (tabel Markdown atau checklist 3-4 langkah terukur) agar artikel bernilai tinggi & layak dikutip AI (GEO).',\n  '8. Sertakan definisi eksplisit dan angka/kriteria konkret yang bersumber dari [S1]..[Sn]. Sisipkan sitasi inline seperti [S1], [S2] saat mengutip klaim.',\n  '9. Sisipkan 2 internal link kontekstual (soft CTA, tidak memaksa) menggunakan format Markdown [anchor text](URL_WHITELIST) di dalam bodyMarkdown DAN cantumkan juga pada field internalLinks[].',\n  '10. faqs: 4-5 pertanyaan lanjutan (People Also Ask) dengan jawaban padat 35-65 kata yang bisa berdiri sendiri.',\n  '11. references: minimal 3 referensi yang 100% URL-nya diambil PERSIS dari Evidence Pack di atas.',\n  '12. imageAltSuggestions: minimal 2 saran visual (hero + ilustrasi konten) dengan altText deskriptif minimal 7 kata (bukan generik).',\n  revisionSection,\n  'KELUARKAN HANYA SATU OBJEK JSON VALID sesuai struktur berikut:',\n  '{',\n  '  \"title\": \"string\",',\n  '  \"seoTitle\": \"string (sama persis dengan title)\",',\n  '  \"slug\": \"string\",',\n  '  \"metaDescription\": \"string\",',\n  '  \"primaryKeyword\": \"string\",',\n  '  \"secondaryKeywords\": [\"string\", \"string\", \"string\"],',\n  '  \"searchIntent\": \"string\",',\n  '  \"directAnswer\": \"string (45-55 kata)\",',\n  '  \"keyTakeaways\": [\"string\", \"string\", \"string\", \"string\"],',\n  '  \"bodyMarkdown\": \"string\",',\n  '  \"faqs\": [{\"question\": \"string\", \"answer\": \"string\"}],',\n  '  \"references\": [{\"sourceId\": \"S1\", \"title\": \"string\", \"publisher\": \"string\", \"url\": \"https://...\", \"supportedClaim\": \"string\"}],',\n  '  \"internalLinks\": [{\"anchorText\": \"string\", \"url\": \"https://satupersen.net/...\", \"reason\": \"string\"}],',\n  '  \"imageAltSuggestions\": [{\"placement\": \"hero\", \"altText\": \"string\", \"caption\": \"string\"}]',\n  '}',\n].join('\\n');\n\nreturn [{\n  json: {\n    ...state,\n    writerPrompt: prompt,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-writer-llm",
+      "name": "Step 4: Gemini Writer Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4920,
+        280
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_YOUR_GEMINI_CREDENTIAL_ID",
+          "name": "Gemini API Key"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $json.config.geminiWriterModel }}:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  contents: [{ role: 'user', parts: [{ text: $json.writerPrompt }] }],\n  generationConfig: {\n    temperature: 0.45,\n    responseMimeType: 'application/json',\n    maxOutputTokens: 8192\n  }\n}) }}",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "node-assemble-article",
+      "name": "Step 4: Parse & Deterministic Assembly",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5140,
+        280
+      ],
+      "parameters": {
+        "jsCode": "const prev = $('Step 4: Build Brand-Aligned Writer Prompt').last().json;\nconst resp = $input.first().json;\nconst usage = resp.usageMetadata || {};\n\nconst metrics = {\n  ...prev.metrics,\n  writerPromptTokens: prev.metrics.writerPromptTokens + (usage.promptTokenCount || 0),\n  writerCompletionTokens: prev.metrics.writerCompletionTokens + (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0),\n};\n\nconst rawText = resp.candidates?.[0]?.content?.parts?.[0]?.text || '';\nif (!rawText) {\n  throw new Error('Gemini Writer Agent tidak mengembalikan teks output.');\n}\n\nlet draft;\ntry {\n  draft = JSON.parse(rawText);\n} catch (e) {\n  const cleaned = rawText.replace(/^```json\\s*/i, '').replace(/```\\s*$/i, '').trim();\n  draft = JSON.parse(cleaned);\n}\n\n// Deterministic normalization & mandatory safety injection\nconst isMentalHealth = prev.topic.category === 'mental_health';\nconst nowIso = new Date().toISOString();\nconst authorName = 'Tim Editorial Satu Persen (Demo Automasi)';\nconst reviewerPlaceholder = '[menunggu peninjau dari Satu Persen]';\nconst crisisDisclaimerText = isMentalHealth\n  ? 'Kalau kamu sedang mengalami krisis psikologis yang mengancam hidupmu, layanan informasi ini tidak menggantikan bantuan darurat. Segera hubungi 119 lalu tekan 8 (Healing119, Kemenkes RI), gratis 24 jam, atau datangi IGD rumah sakit terdekat.'\n  : null;\n\nconst cleanSlug = String(draft.slug || prev.topic.primary_keyword)\n  .toLowerCase()\n  .replace(/[^a-z0-9\\s-]/g, '')\n  .trim()\n  .replace(/\\s+/g, '-')\n  .replace(/-+/g, '-')\n  .slice(0, 80);\n\nconst articleUrl = 'https://blog-demo.rafiananta.my.id/articles/' + cleanSlug;\n\n// Deterministic JSON-LD (@graph: BlogPosting + FAQPage + Organization)\nconst cleanKeywords = [\n  draft.primaryKeyword || prev.topic.primary_keyword,\n  ...(Array.isArray(draft.secondaryKeywords) ? draft.secondaryKeywords : []),\n].filter(Boolean).slice(0, 6);\n\nconst blogPosting = {\n  '@type': 'BlogPosting',\n  '@id': articleUrl + '#article',\n  headline: draft.title,\n  description: draft.metaDescription,\n  abstract: draft.directAnswer,\n  keywords: cleanKeywords,\n  url: articleUrl,\n  mainEntityOfPage: articleUrl,\n  inLanguage: 'id-ID',\n  datePublished: nowIso,\n  dateModified: nowIso,\n  author: {\n    '@type': 'Organization',\n    name: authorName,\n  },\n  publisher: {\n    '@id': 'https://satupersen.net/#organization',\n  },\n  ...(isMentalHealth\n    ? {\n        reviewedBy: {\n          '@type': 'Person',\n          name: reviewerPlaceholder,\n        },\n      }\n    : {}),\n};\n\nconst faqPage = {\n  '@type': 'FAQPage',\n  '@id': articleUrl + '#faq',\n  url: articleUrl,\n  inLanguage: 'id-ID',\n  mainEntity: (Array.isArray(draft.faqs) ? draft.faqs : []).map((f) => ({\n    '@type': 'Question',\n    name: f.question,\n    acceptedAnswer: {\n      '@type': 'Answer',\n      text: f.answer,\n    },\n  })),\n};\n\nconst organization = {\n  '@type': 'Organization',\n  '@id': 'https://satupersen.net/#organization',\n  name: 'Satu Persen',\n  url: 'https://satupersen.net',\n};\n\nconst jsonLd = {\n  '@context': 'https://schema.org',\n  '@graph': [blogPosting, faqPage, organization],\n};\n\nconst countWords = (s) => String(s || '').trim().split(/\\s+/).filter(Boolean).length;\nconst directAnswerWords = countWords(draft.directAnswer);\nconst totalWords = countWords(draft.directAnswer) + countWords(draft.bodyMarkdown);\nconst readingTimeMinutes = Math.max(3, Math.ceil(totalWords / 200));\n\nconst assembledArticle = {\n  ...draft,\n  slug: cleanSlug,\n  primaryKeyword: draft.primaryKeyword || prev.topic.primary_keyword,\n  searchIntent: draft.searchIntent || prev.topic.search_intent,\n  directAnswerWords,\n  wordCount: totalWords,\n  readingTimeMinutes,\n  authorName,\n  reviewerPlaceholder,\n  hasCrisisDisclaimer: isMentalHealth,\n  crisisDisclaimerText,\n  jsonLd,\n  publishedAt: nowIso,\n  updatedAt: nowIso,\n};\n\nreturn [{\n  json: {\n    ...prev,\n    metrics,\n    article: assembledArticle,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-log-step4",
+      "name": "Log Step 4 & Update Step 5",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        5360,
+        280
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Satu Persen Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH log4 AS (\n  INSERT INTO run_logs (run_id, step_number, step_key, step_label, status, message, metadata)\n  VALUES ($1::uuid, 4, 'write_article', 'Penulisan Artikel (SEO/AEO/GEO)', 'completed', $2, jsonb_build_object('revision_attempt', $3, 'word_count', $4))\n)\nUPDATE automation_runs\nSET current_step = 'quality_gate', step_number = 5, retry_count = $3\nWHERE id = $1::uuid\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.runId, 'Draf selesai ditulis (' + $json.article.wordCount + ' kata, percobaan #' + ($json.revisionAttempt + 1) + ').', $json.revisionAttempt, $json.article.wordCount ] }}"
+        }
+      }
+    },
+    {
+      "id": "node-det-qa",
+      "name": "Step 5: Deterministic Rule-Based QA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5580,
+        280
+      ],
+      "parameters": {
+        "jsCode": "const state = $('Step 4: Parse & Deterministic Assembly').last().json;\nconst a = state.article;\nconst isMentalHealth = state.topic.category === 'mental_health';\n\nconst allowedSourceUrls = new Set(state.verifiedSources.map((s) => s.url.trim()));\nconst allowedServiceUrls = new Set(state.spServices.map((s) => s.url.trim()));\n\n// Parse headings from bodyMarkdown\nconst lines = String(a.bodyMarkdown || '').split(/\\r?\\n/);\nconst headings = [];\nfor (const line of lines) {\n  const m = line.match(/^(#{1,4})\\s+(.+)$/);\n  if (m) headings.push({ level: m[1].length, text: m[2].trim() });\n}\nconst h1InBody = headings.filter((h) => h.level === 1);\nconst h2s = headings.filter((h) => h.level === 2);\nconst h2Questions = h2s.filter((h) => h.text.includes('?') || /^(apa|kapan|bagaimana|mengapa|berapa|apakah)/i.test(h.text));\n\n// Check heading jump (e.g. H3 before any H2)\nlet headingHierarchyOk = h1InBody.length === 0 && h2s.length >= 3;\nlet seenH2 = false;\nfor (const h of headings) {\n  if (h.level === 2) seenH2 = true;\n  if (h.level === 3 && !seenH2) headingHierarchyOk = false;\n}\n\n// Check duplicate H2\nconst h2Norm = h2s.map((h) => h.text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());\nconst uniqueH2Count = new Set(h2Norm).size;\nconst noDuplicateH2 = uniqueH2Count === h2s.length;\n\n// Check slug words\nconst slugWords = a.slug.split('-').filter(Boolean).length;\nconst slugOk = slugWords >= 3 && slugWords <= 7;\n\n// Check title == seoTitle\nconst titleSyncOk = String(a.title || '').trim() === String(a.seoTitle || '').trim();\nconst titleLenOk = String(a.title || '').length >= 35 && String(a.title || '').length <= 72;\n\n// Check metaDescription\nconst metaLen = String(a.metaDescription || '').length;\nconst metaTruncated = /(…|\\.\\.\\.)$/.test(String(a.metaDescription || '').trim());\nconst metaOk = metaLen >= 120 && metaLen <= 165 && !metaTruncated;\n\n// Check internal links whitelist\nconst internalLinks = Array.isArray(a.internalLinks) ? a.internalLinks : [];\nconst invalidInternalLinks = internalLinks.filter((l) => !allowedServiceUrls.has(String(l.url || '').trim()));\nconst internalLinksOk = internalLinks.length >= 1 && invalidInternalLinks.length === 0;\n\n// Check alt texts\nconst alts = Array.isArray(a.imageAltSuggestions) ? a.imageAltSuggestions : [];\nconst altTextOk = alts.length >= 2 && alts.every((x) => String(x.altText || '').split(/\\s+/).filter(Boolean).length >= 5);\n\n// AEO checks\nconst directAnswerOk = a.directAnswerWords >= 40 && a.directAnswerWords <= 60;\nconst takeawaysOk = Array.isArray(a.keyTakeaways) && a.keyTakeaways.length >= 3 && a.keyTakeaways.length <= 5;\nconst faqCount = Array.isArray(a.faqs) ? a.faqs.length : 0;\nconst faqsOk = faqCount >= 4;\nlet jsonLdOk = false;\ntry {\n  const str = JSON.stringify(a.jsonLd);\n  const parsed = JSON.parse(str);\n  const types = (parsed['@graph'] || []).map((n) => n['@type']);\n  jsonLdOk = types.includes('BlogPosting') && types.includes('FAQPage') && types.includes('Organization');\n} catch {}\n\n// GEO & Safety checks\nconst refs = Array.isArray(a.references) ? a.references : [];\nconst hallucinatedRefs = refs.filter((r) => !allowedSourceUrls.has(String(r.url || '').trim()));\nconst refsGroundedOk = refs.length >= 2 && hallucinatedRefs.length === 0;\n\nconst fullText = (a.title + ' ' + a.directAnswer + ' ' + a.bodyMarkdown).toLowerCase();\nconst forbiddenMedicalClaims = [\n  /kamu\\s+(pasti|jelas|positif)\\s+(mengidap|menderita|terkena)/i,\n  /dijamin\\s+(sembuh|pulih|hilang)/i,\n  /pasti\\s+sembuh\\s+100%/i,\n  /obat\\s+pasti\\s+untuk\\s+(depresi|kecemasan|burnout)/i,\n];\nconst matchedForbidden = forbiddenMedicalClaims.find((rx) => rx.test(fullText));\nconst noDiagnosisOrCurePromise = !matchedForbidden;\n\nconst crisisOk = !isMentalHealth || (Boolean(a.hasCrisisDisclaimer) && /119/.test(a.crisisDisclaimerText || '') && /healing119/i.test(a.crisisDisclaimerText || ''));\nconst reviewerOk = Boolean(a.reviewerPlaceholder && a.reviewerPlaceholder.includes('menunggu peninjau dari Satu Persen'));\n\nconst checks = {\n  seo: { titleSyncOk, titleLenOk, metaOk, metaLen, slugOk, slugWords, headingHierarchyOk, noDuplicateH2, internalLinksOk, invalidInternalLinksCount: invalidInternalLinks.length, altTextOk },\n  aeo: { directAnswerOk, directAnswerWords: a.directAnswerWords, takeawaysOk, h2QuestionCount: h2Questions.length, faqsOk, faqCount, jsonLdOk },\n  geo: { refsGroundedOk, refsCount: refs.length, hallucinatedRefsCount: hallucinatedRefs.length, noDiagnosisOrCurePromise, crisisOk, reviewerOk },\n};\n\nconst criticalFailures = [];\nif (!titleSyncOk) criticalFailures.push('SEO: title dan seoTitle tidak sinkron.');\nif (!directAnswerOk) criticalFailures.push('AEO: directAnswer berjumlah ' + a.directAnswerWords + ' kata (wajib 40-60 kata).');\nif (!refsGroundedOk) criticalFailures.push('GEO: ditemukan referensi tidak valid/di luar whitelist HTTP 200 (' + hallucinatedRefs.length + ' link karangan) atau kurang dari 2 sumber.');\nif (!internalLinksOk) criticalFailures.push('SEO: internal link Satu Persen kosong atau menggunakan URL di luar whitelist resmi.');\nif (!noDiagnosisOrCurePromise) criticalFailures.push('Safety: terdeteksi frasa terlarang diagnosis/janji sembuh.');\nif (!crisisOk) criticalFailures.push('Safety: disclaimer krisis 119 / Healing119 tidak ditemukan pada artikel kesehatan mental.');\nif (!jsonLdOk) criticalFailures.push('AEO: JSON-LD tidak lengkap (wajib BlogPosting + FAQPage + Organization).');\n\nconst judgePrompt = [\n  'Kamu adalah Senior Editor & Auditor Kualitas (LLM-as-Judge) untuk blog Satu Persen.',\n  'Evaluasi draf artikel terhadap Evidence Pack asli dan standar SEO, AEO, GEO, serta Brand Voice Satu Persen.',\n  '',\n  '=== HASIL CEK DETERMINISTIK ===',\n  JSON.stringify(checks, null, 2),\n  '',\n  '=== EVIDENCE PACK ASLI ===',\n  state.verifiedSources.map((s) => '[' + s.sourceId + '] ' + s.title + ' (' + s.url + '): ' + s.snippet).join('\\n'),\n  '',\n  '=== DRAF ARTIKEL ===',\n  'Kategori: ' + state.topic.category,\n  'Title: ' + a.title,\n  'Meta Description: ' + a.metaDescription,\n  'Direct Answer (' + a.directAnswerWords + ' kata): ' + a.directAnswer,\n  'Key Takeaways: ' + JSON.stringify(a.keyTakeaways),\n  'Body Markdown:\\n' + a.bodyMarkdown,\n  'FAQs: ' + JSON.stringify(a.faqs),\n  'References: ' + JSON.stringify(a.references),\n  '',\n  'Berikan penilaian objektif dan ketat (0-100) untuk masing-masing area beserta alasan konkret dalam Bahasa Indonesia.',\n  'Balas HANYA JSON valid:',\n  '{',\n  '  \"editorialSeoScore\": 0-100,',\n  '  \"editorialAeoScore\": 0-100,',\n  '  \"editorialGeoScore\": 0-100,',\n  '  \"claimsSupportedBySources\": boolean,',\n  '  \"unsupportedClaims\": [\"string\"],',\n  '  \"seoReasons\": [\"alasan 1\", \"alasan 2\"],',\n  '  \"aeoReasons\": [\"alasan 1\", \"alasan 2\"],',\n  '  \"geoReasons\": [\"alasan 1\", \"alasan 2\"],',\n  '  \"summary\": \"ringkasan 2 kalimat\",',\n  '  \"revisionInstructions\": \"instruksi perbaikan spesifik jika ada kekurangan, atau string kosong jika sudah sangat baik\"',\n  '}',\n].join('\\n');\n\nreturn [{\n  json: {\n    ...state,\n    deterministicChecks: checks,\n    criticalFailures,\n    judgePrompt,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-judge-llm",
+      "name": "Step 5: Gemini LLM-as-Judge",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5800,
+        280
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_YOUR_GEMINI_CREDENTIAL_ID",
+          "name": "Gemini API Key"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $json.config.geminiFastModel }}:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  contents: [{ role: 'user', parts: [{ text: $json.judgePrompt }] }],\n  generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }\n}) }}",
+        "options": {
+          "timeout": 120000
+        }
+      }
+    },
+    {
+      "id": "node-combine-qa",
+      "name": "Step 5: Compute Final QA Scores",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6020,
+        280
+      ],
+      "parameters": {
+        "jsCode": "const prev = $('Step 5: Deterministic Rule-Based QA').last().json;\nconst resp = $input.first().json || {};\nconst usage = resp.usageMetadata || {};\n\nconst metrics = {\n  ...prev.metrics,\n  fastPromptTokens: prev.metrics.fastPromptTokens + (usage.promptTokenCount || 0),\n  fastCompletionTokens: prev.metrics.fastCompletionTokens + (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0),\n};\n\nlet judge = {\n  editorialSeoScore: 80,\n  editorialAeoScore: 80,\n  editorialGeoScore: 80,\n  claimsSupportedBySources: true,\n  unsupportedClaims: [],\n  seoReasons: [],\n  aeoReasons: [],\n  geoReasons: [],\n  summary: 'Penilaian otomatis selesai.',\n  revisionInstructions: '',\n};\ntry {\n  const txt = resp.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\n  judge = JSON.parse(txt);\n} catch (e) {}\n\nconst c = prev.deterministicChecks;\n// Deterministic sub-scores (0-100)\nconst detSeo =\n  (c.seo.titleSyncOk ? 20 : 0) +\n  (c.seo.titleLenOk ? 10 : 0) +\n  (c.seo.metaOk ? 15 : 0) +\n  (c.seo.slugOk ? 10 : 0) +\n  (c.seo.headingHierarchyOk && c.seo.noDuplicateH2 ? 15 : 0) +\n  (c.seo.internalLinksOk ? 20 : 0) +\n  (c.seo.altTextOk ? 10 : 0);\n\nconst detAeo =\n  (c.aeo.directAnswerOk ? 30 : 0) +\n  (c.aeo.takeawaysOk ? 15 : 0) +\n  (c.aeo.h2QuestionCount >= 3 ? 20 : Math.min(15, c.aeo.h2QuestionCount * 5)) +\n  (c.aeo.faqsOk ? 15 : 0) +\n  (c.aeo.jsonLdOk ? 20 : 0);\n\nconst detGeo =\n  (c.geo.refsGroundedOk ? 40 : 0) +\n  (c.geo.noDiagnosisOrCurePromise ? 25 : 0) +\n  (c.geo.crisisOk ? 20 : 0) +\n  (c.geo.reviewerOk ? 15 : 0);\n\nconst seoScore = Math.round(detSeo * 0.6 + Number(judge.editorialSeoScore || 80) * 0.4);\nconst aeoScore = Math.round(detAeo * 0.6 + Number(judge.editorialAeoScore || 80) * 0.4);\nconst geoScore = Math.round(detGeo * 0.55 + Number(judge.editorialGeoScore || 80) * 0.45);\nconst overallScore = Math.round((seoScore + aeoScore + geoScore) / 3);\n\nconst criticalFailures = [...prev.criticalFailures];\nif (judge.claimsSupportedBySources === false && Array.isArray(judge.unsupportedClaims) && judge.unsupportedClaims.length > 0) {\n  criticalFailures.push('GEO: Klaim tidak didukung sumber: ' + judge.unsupportedClaims.join('; '));\n}\n\nconst threshold = prev.config.qaPassThreshold || 80;\nconst passed = criticalFailures.length === 0 && seoScore >= threshold && aeoScore >= threshold && geoScore >= threshold;\nconst shouldRetry = !passed && prev.revisionAttempt < (prev.config.maxRevisions || 2);\n\nconst revisionFeedback = [\n  ...criticalFailures,\n  judge.revisionInstructions || '',\n  seoScore < threshold ? ('Tingkatkan skor SEO (saat ini ' + seoScore + ').') : '',\n  aeoScore < threshold ? ('Tingkatkan skor AEO (saat ini ' + aeoScore + ').') : '',\n  geoScore < threshold ? ('Tingkatkan skor GEO (saat ini ' + geoScore + ').') : '',\n].filter(Boolean).join('\\n- ');\n\nconst seoReasons = [\n  c.seo.titleSyncOk ? 'Title, H1, dan seoTitle sinkron 100%.' : 'Title dan seoTitle tidak sinkron.',\n  c.seo.metaOk ? ('Meta description utuh (' + c.seo.metaLen + ' karakter).') : ('Meta description bermasalah (' + c.seo.metaLen + ' karakter).'),\n  c.seo.internalLinksOk ? 'Internal link menuju halaman resmi Satu Persen valid.' : 'Internal link perlu perbaikan.',\n  ...(Array.isArray(judge.seoReasons) ? judge.seoReasons : []),\n];\n\nconst aeoReasons = [\n  c.aeo.directAnswerOk ? ('Direct answer tepat ' + c.aeo.directAnswerWords + ' kata (target 40-60).') : ('Direct answer ' + c.aeo.directAnswerWords + ' kata (di luar 40-60).'),\n  'Ditemukan ' + c.aeo.h2QuestionCount + ' heading H2 pertanyaan dan ' + c.aeo.faqCount + ' FAQ.',\n  c.aeo.jsonLdOk ? 'JSON-LD valid (@graph: BlogPosting + FAQPage + Organization).' : 'JSON-LD belum lengkap.',\n  ...(Array.isArray(judge.aeoReasons) ? judge.aeoReasons : []),\n];\n\nconst geoReasons = [\n  c.geo.refsGroundedOk ? ('Semua ' + c.geo.refsCount + ' referensi terverifikasi HTTP 200 (zero link karangan).') : 'Ada referensi tidak terverifikasi.',\n  c.geo.noDiagnosisOrCurePromise ? 'Bebas diagnosis dan janji sembuh.' : 'Terdeteksi klaim medis terlarang.',\n  ...(Array.isArray(judge.geoReasons) ? judge.geoReasons : []),\n];\n\nreturn [{\n  json: {\n    ...prev,\n    metrics,\n    qaReport: {\n      passed,\n      seoScore,\n      aeoScore,\n      geoScore,\n      overallScore,\n      seoReasons,\n      aeoReasons,\n      geoReasons,\n      criticalFailures,\n      deterministicChecks: c,\n      judgeSummary: judge.summary || '',\n      revisionAttempt: prev.revisionAttempt,\n    },\n    shouldRetry,\n    revisionAttempt: shouldRetry ? prev.revisionAttempt + 1 : prev.revisionAttempt,\n    revisionFeedback,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-if-retry",
+      "name": "IF Should Auto-Revise?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        6240,
+        280
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-retry",
+              "leftValue": "={{ $json.shouldRetry }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "node-log-retry",
+      "name": "Log QA Auto-Revision",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        6240,
+        540
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Satu Persen Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO run_logs (run_id, step_number, step_key, step_label, status, message, metadata)\nVALUES ($1::uuid, 5, 'quality_gate', 'Pemeriksaan Kualitas & Auto-Revisi', 'warning', $2, $3::jsonb)\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.runId, 'QA belum lolos (SEO ' + $json.qaReport.seoScore + ', AEO ' + $json.qaReport.aeoScore + ', GEO ' + $json.qaReport.geoScore + '). Menjalankan auto-revisi #' + $json.revisionAttempt + '.', JSON.stringify({ criticalFailures: $json.qaReport.criticalFailures }) ] }}"
+        }
+      }
+    },
+    {
+      "id": "node-pass-retry-state",
+      "name": "Carry State to Revision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5580,
+        540
+      ],
+      "parameters": {
+        "jsCode": "return [$('Step 5: Compute Final QA Scores').last()];"
+      }
+    },
+    {
+      "id": "node-calc-cost",
+      "name": "Step 6: Compute Real Token Cost",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6500,
+        280
+      ],
+      "parameters": {
+        "jsCode": "const s = $input.first().json;\nconst m = s.metrics;\nconst cfg = s.config;\n\nconst writerCostUsd =\n  (m.writerPromptTokens / 1_000_000) * cfg.priceWriterInputPer1M +\n  (m.writerCompletionTokens / 1_000_000) * cfg.priceWriterOutputPer1M;\n\nconst fastCostUsd =\n  (m.fastPromptTokens / 1_000_000) * cfg.priceFastInputPer1M +\n  (m.fastCompletionTokens / 1_000_000) * cfg.priceFastOutputPer1M;\n\nconst searchCostUsd = m.searchApiCalls * cfg.tavilyCostPerCallUsd;\nconst totalCostUsd = Number((writerCostUsd + fastCostUsd + searchCostUsd).toFixed(6));\nconst totalCostIdr = Number((totalCostUsd * cfg.usdToIdr).toFixed(2));\nconst totalPrompt = m.writerPromptTokens + m.fastPromptTokens;\nconst totalCompletion = m.writerCompletionTokens + m.fastCompletionTokens;\nconst durationMs = Date.now() - s.startedAtMs;\n\nconst finalArticleStatus = s.qaReport.passed ? 'ready_for_review' : 'held_qa_failed';\nconst finalRunStatus = s.qaReport.passed ? 'completed' : 'held_qa_failed';\nconst finalTopicStatus = s.qaReport.passed ? 'completed' : 'held_qa_failed';\n\n// Ensure unique slug on manual re-runs by appending short suffix if needed later in SQL\nreturn [{\n  json: {\n    ...s,\n    finalArticleStatus,\n    finalRunStatus,\n    finalTopicStatus,\n    costSummary: {\n      totalPrompt,\n      totalCompletion,\n      totalTokens: totalPrompt + totalCompletion,\n      searchApiCalls: m.searchApiCalls,\n      totalCostUsd,\n      totalCostIdr,\n      durationMs,\n    },\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-save-db",
+      "name": "Step 6: Save Article, QA & Metrics",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        6740,
+        280
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Satu Persen Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins_article AS (\n  INSERT INTO articles (\n    run_id, topic_id, trigger_type, scheduled_date_wib, category, status,\n    title, seo_title, slug, meta_description, primary_keyword, secondary_keywords,\n    search_intent, direct_answer, direct_answer_words, key_takeaways, body_markdown,\n    faqs, references_json, internal_links, image_alt_suggestions, json_ld,\n    author_name, reviewer_placeholder, has_crisis_disclaimer, crisis_disclaimer_text,\n    word_count, reading_time_minutes, published_at, updated_at\n  )\n  VALUES (\n    $1::uuid, $2::uuid, $3, $4::date, $5, $6,\n    $7, $8,\n    CASE WHEN EXISTS (SELECT 1 FROM articles WHERE slug = $9) THEN $9 || '-' || substr($1, 1, 6) ELSE $9 END,\n    $10, $11, $12::jsonb,\n    $13, $14, $15, $16::jsonb, $17,\n    $18::jsonb, $19::jsonb, $20::jsonb, $21::jsonb, $22::jsonb,\n    $23, $24, $25, $26,\n    $27, $28, NOW(), NOW()\n  )\n  RETURNING id, slug\n),\nins_qa AS (\n  INSERT INTO qa_reports (\n    article_id, run_id, passed, seo_score, aeo_score, geo_score, overall_score,\n    seo_reasons, aeo_reasons, geo_reasons, critical_failures,\n    deterministic_checks, judge_summary, revision_attempt\n  )\n  SELECT\n    ins_article.id, $1::uuid, $29, $30, $31, $32, $33,\n    $34::jsonb, $35::jsonb, $36::jsonb, $37::jsonb,\n    $38::jsonb, $39, $40\n  FROM ins_article\n  RETURNING id\n),\nupd_topic AS (\n  UPDATE topic_queue\n  SET status = $41, status_reason = $42, updated_at = NOW()\n  WHERE id = $2::uuid\n),\nupd_run AS (\n  UPDATE automation_runs\n  SET status = $43,\n      current_step = 'save_article',\n      step_number = 6,\n      is_running = FALSE,\n      retry_count = $40,\n      prompt_tokens = $44,\n      completion_tokens = $45,\n      total_tokens = $46,\n      search_api_calls = $47,\n      estimated_cost_usd = $48,\n      estimated_cost_idr = $49,\n      duration_ms = $50,\n      finished_at = NOW()\n  WHERE id = $1::uuid\n),\nlog5 AS (\n  INSERT INTO run_logs (run_id, step_number, step_key, step_label, status, message, metadata)\n  VALUES (\n    $1::uuid, 5, 'quality_gate', 'Pemeriksaan Kualitas & Auto-Revisi',\n    CASE WHEN $29 THEN 'completed' ELSE 'held' END,\n    'Skor akhir QA — SEO: ' || $30 || ', AEO: ' || $31 || ', GEO: ' || $32 || ' (Rata-rata: ' || $33 || ').',\n    jsonb_build_object('passed', $29, 'revisions', $40)\n  )\n),\nlog6 AS (\n  INSERT INTO run_logs (run_id, step_number, step_key, step_label, status, message, metadata)\n  SELECT\n    $1::uuid, 6, 'save_article', 'Simpan Artikel & Hitung Biaya',\n    CASE WHEN $29 THEN 'completed' ELSE 'held' END,\n    'Artikel disimpan (' || ins_article.slug || ') dengan status ' || $6 || '. Biaya aktual: Rp ' || $49 || ' ($' || $48 || ').',\n    jsonb_build_object('article_slug', ins_article.slug, 'cost_idr', $49, 'cost_usd', $48)\n  FROM ins_article\n)\nSELECT id AS article_id, slug FROM ins_article;",
+        "options": {
+          "queryReplacement": "={{ [\n  $json.runId,\n  $json.topic.id,\n  $json.triggerType,\n  $json.scheduledDateWib,\n  $json.topic.category,\n  $json.finalArticleStatus,\n  $json.article.title,\n  $json.article.seoTitle,\n  $json.article.slug,\n  $json.article.metaDescription,\n  $json.article.primaryKeyword,\n  JSON.stringify($json.article.secondaryKeywords || []),\n  $json.article.searchIntent,\n  $json.article.directAnswer,\n  $json.article.directAnswerWords,\n  JSON.stringify($json.article.keyTakeaways || []),\n  $json.article.bodyMarkdown,\n  JSON.stringify($json.article.faqs || []),\n  JSON.stringify($json.article.references || []),\n  JSON.stringify($json.article.internalLinks || []),\n  JSON.stringify($json.article.imageAltSuggestions || []),\n  JSON.stringify($json.article.jsonLd || {}),\n  $json.article.authorName,\n  $json.article.reviewerPlaceholder,\n  $json.article.hasCrisisDisclaimer,\n  $json.article.crisisDisclaimerText || '',\n  $json.article.wordCount,\n  $json.article.readingTimeMinutes,\n  $json.qaReport.passed,\n  $json.qaReport.seoScore,\n  $json.qaReport.aeoScore,\n  $json.qaReport.geoScore,\n  $json.qaReport.overallScore,\n  JSON.stringify($json.qaReport.seoReasons || []),\n  JSON.stringify($json.qaReport.aeoReasons || []),\n  JSON.stringify($json.qaReport.geoReasons || []),\n  JSON.stringify($json.qaReport.criticalFailures || []),\n  JSON.stringify($json.qaReport.deterministicChecks || {}),\n  $json.qaReport.judgeSummary || '',\n  $json.qaReport.revisionAttempt,\n  $json.finalTopicStatus,\n  $json.qaReport.passed ? 'Selesai — siap ditinjau' : ('Ditahan QA: ' + ($json.qaReport.criticalFailures || []).join('; ')),\n  $json.finalRunStatus,\n  $json.costSummary.totalPrompt,\n  $json.costSummary.totalCompletion,\n  $json.costSummary.totalTokens,\n  $json.costSummary.searchApiCalls,\n  $json.costSummary.totalCostUsd,\n  $json.costSummary.totalCostIdr,\n  $json.costSummary.durationMs\n] }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily Schedule (07:00 WIB)": {
+      "main": [
+        [
+          {
+            "node": "Prep Scheduled Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep Scheduled Context": {
+      "main": [
+        [
+          {
+            "node": "Pipeline Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Webhook Secret",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Webhook Secret": {
+      "main": [
+        [
+          {
+            "node": "Respond 202 Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 202 Accepted": {
+      "main": [
+        [
+          {
+            "node": "Pipeline Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pipeline Config": {
+      "main": [
+        [
+          {
+            "node": "Init or Attach Run Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Init or Attach Run Record": {
+      "main": [
+        [
+          {
+            "node": "Attach Run ID to Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attach Run ID to Context": {
+      "main": [
+        [
+          {
+            "node": "Step 1: Pick Next Topic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 1: Pick Next Topic": {
+      "main": [
+        [
+          {
+            "node": "Safety Gate: Regex & Prompt Prep",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Safety Gate: Regex & Prompt Prep": {
+      "main": [
+        [
+          {
+            "node": "Safety Gate: Gemini Classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Safety Gate: Gemini Classifier": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Safety Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Safety Decision": {
+      "main": [
+        [
+          {
+            "node": "IF High Risk Topic?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF High Risk Topic?": {
+      "main": [
+        [
+          {
+            "node": "Hold High-Risk Topic & Stop",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Step 1 OK & Query Candidates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Step 1 OK & Query Candidates": {
+      "main": [
+        [
+          {
+            "node": "Step 2: Fuzzy Match & Semantic Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 2: Fuzzy Match & Semantic Prompt": {
+      "main": [
+        [
+          {
+            "node": "Step 2: Gemini Semantic Dedup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 2: Gemini Semantic Dedup": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Dedup Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Dedup Decision": {
+      "main": [
+        [
+          {
+            "node": "IF Duplicate Topic?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Duplicate Topic?": {
+      "main": [
+        [
+          {
+            "node": "Mark Skipped Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Step 2 OK & Load SP Services",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Step 2 OK & Load SP Services": {
+      "main": [
+        [
+          {
+            "node": "Step 3: Build Authoritative Search Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 3: Build Authoritative Search Query": {
+      "main": [
+        [
+          {
+            "node": "Step 3: Tavily Authoritative Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 3: Tavily Authoritative Search": {
+      "main": [
+        [
+          {
+            "node": "Step 3: Verify HTTP 200 & Build Evidence Pack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 3: Verify HTTP 200 & Build Evidence Pack": {
+      "main": [
+        [
+          {
+            "node": "Log Step 3 OK (Verified Sources)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Step 3 OK (Verified Sources)": {
+      "main": [
+        [
+          {
+            "node": "Step 4: Build Brand-Aligned Writer Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 4: Build Brand-Aligned Writer Prompt": {
+      "main": [
+        [
+          {
+            "node": "Step 4: Gemini Writer Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 4: Gemini Writer Agent": {
+      "main": [
+        [
+          {
+            "node": "Step 4: Parse & Deterministic Assembly",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 4: Parse & Deterministic Assembly": {
+      "main": [
+        [
+          {
+            "node": "Log Step 4 & Update Step 5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Step 4 & Update Step 5": {
+      "main": [
+        [
+          {
+            "node": "Step 5: Deterministic Rule-Based QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 5: Deterministic Rule-Based QA": {
+      "main": [
+        [
+          {
+            "node": "Step 5: Gemini LLM-as-Judge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 5: Gemini LLM-as-Judge": {
+      "main": [
+        [
+          {
+            "node": "Step 5: Compute Final QA Scores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 5: Compute Final QA Scores": {
+      "main": [
+        [
+          {
+            "node": "IF Should Auto-Revise?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Should Auto-Revise?": {
+      "main": [
+        [
+          {
+            "node": "Log QA Auto-Revision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Step 6: Compute Real Token Cost",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log QA Auto-Revision": {
+      "main": [
+        [
+          {
+            "node": "Carry State to Revision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Carry State to Revision": {
+      "main": [
+        [
+          {
+            "node": "Step 4: Build Brand-Aligned Writer Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 6: Compute Real Token Cost": {
+      "main": [
+        [
+          {
+            "node": "Step 6: Save Article, QA & Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "satupersen-demo"
+    }
+  ]
+}

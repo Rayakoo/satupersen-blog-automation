@@ -1,0 +1,86 @@
+{
+  "name": "Satu Persen - Blog Automation Error Handler",
+  "nodes": [
+    {
+      "id": "err-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "err-parse",
+      "name": "Extract Error Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const payload = $input.first().json || {};\nconst executionId = String(payload.execution?.id || '');\nconst errorNode = String(payload.execution?.lastNodeExecuted || 'unknown_node');\nconst errorMessage = String(payload.execution?.error?.message || payload.execution?.error?.description || 'Unknown workflow error').slice(0, 1000);\nconst workflowName = String(payload.workflow?.name || 'Main Pipeline');\n\nreturn [{\n  json: {\n    executionId,\n    errorNode,\n    errorMessage,\n    workflowName,\n  }\n}];"
+      }
+    },
+    {
+      "id": "err-save-pg",
+      "name": "Mark Run Failed & Release Lock",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        540,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Satu Persen Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH target_run AS (\n  SELECT id, topic_id, step_number, current_step\n  FROM automation_runs\n  WHERE (n8n_execution_id = $1 AND $1 <> '')\n     OR is_running = TRUE\n  ORDER BY started_at DESC\n  LIMIT 1\n),\nupd_run AS (\n  UPDATE automation_runs\n  SET status = 'failed',\n      is_running = FALSE,\n      error_node = $2,\n      error_message = $3,\n      finished_at = NOW()\n  WHERE id IN (SELECT id FROM target_run)\n  RETURNING id, topic_id, step_number, current_step\n),\nreset_topic AS (\n  UPDATE topic_queue\n  SET status = 'pending',\n      status_reason = 'Dikembalikan ke antrean setelah error sementara di node ' || $2,\n      updated_at = NOW()\n  WHERE id IN (SELECT topic_id FROM upd_run)\n    AND status = 'in_progress'\n)\nINSERT INTO run_logs (run_id, step_number, step_key, step_label, status, message, metadata)\nSELECT id, step_number, current_step, 'Error Handler (Auto-Recovery)', 'failed',\n       'Pipeline gagal di node \"' || $2 || '\": ' || $3 || ' — Lock dilepas & jadwal besok tetap aman.',\n       jsonb_build_object('error_node', $2, 'n8n_execution_id', $1)\nFROM upd_run\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.executionId, $json.errorNode, $json.errorMessage ] }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extract Error Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Error Context": {
+      "main": [
+        [
+          {
+            "node": "Mark Run Failed & Release Lock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "tags": [
+    {
+      "name": "satupersen-demo"
+    }
+  ]
+}

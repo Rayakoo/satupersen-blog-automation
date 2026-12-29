@@ -1,0 +1,175 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model SpService {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug           String       @unique
+  name           String
+  category       String
+  url            String       @unique
+  description    String
+  ctaGuidance    String       @map("cta_guidance")
+  isActive       Boolean      @default(true) @map("is_active")
+  lastVerifiedAt DateTime?    @default(now()) @map("last_verified_at") @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  topics         TopicQueue[]
+
+  @@map("sp_services")
+}
+
+model ExistingPost {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  url           String   @unique
+  slug          String   @unique
+  inferredTitle String   @map("inferred_title")
+  source        String   @default("satupersen_sitemap")
+  lastSeenAt    DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([slug], map: "idx_existing_posts_slug")
+  @@map("existing_posts")
+}
+
+model TopicQueue {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  topicTitle        String          @map("topic_title")
+  primaryKeyword    String          @map("primary_keyword")
+  category          String
+  searchIntent      String          @map("search_intent")
+  selectionReason   String          @map("selection_reason")
+  targetServiceSlug String?         @map("target_service_slug")
+  scheduledDaySlot  Int?            @map("scheduled_day_slot")
+  priority          Int             @default(50)
+  status            String          @default("pending")
+  statusReason      String?         @map("status_reason")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @default(now()) @map("updated_at") @db.Timestamptz(6)
+  targetService     SpService?      @relation(fields: [targetServiceSlug], references: [slug], onDelete: SetNull)
+  runs              AutomationRun[]
+  articles          Article[]
+
+  @@index([status, priority, createdAt], map: "idx_topic_queue_status_priority")
+  @@map("topic_queue")
+}
+
+model AutomationRun {
+  id               String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  topicId          String?     @map("topic_id") @db.Uuid
+  triggerType      String      @map("trigger_type")
+  scheduledDateWib DateTime?   @map("scheduled_date_wib") @db.Date
+  status           String      @default("queued")
+  currentStep      String      @default("queued") @map("current_step")
+  stepNumber       Int         @default(0) @map("step_number")
+  totalSteps       Int         @default(6) @map("total_steps")
+  isRunning        Boolean     @default(true) @map("is_running")
+  retryCount       Int         @default(0) @map("retry_count")
+  modelWriter      String?     @map("model_writer")
+  modelFast        String?     @map("model_fast")
+  promptTokens     Int         @default(0) @map("prompt_tokens")
+  completionTokens Int         @default(0) @map("completion_tokens")
+  totalTokens      Int         @default(0) @map("total_tokens")
+  searchApiCalls   Int         @default(0) @map("search_api_calls")
+  estimatedCostUsd Decimal     @default(0) @map("estimated_cost_usd") @db.Decimal(10, 6)
+  estimatedCostIdr Decimal     @default(0) @map("estimated_cost_idr") @db.Decimal(12, 2)
+  durationMs       Int?        @map("duration_ms")
+  errorNode        String?     @map("error_node")
+  errorMessage     String?     @map("error_message")
+  n8nExecutionId   String?     @map("n8n_execution_id")
+  startedAt        DateTime    @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt       DateTime?   @map("finished_at") @db.Timestamptz(6)
+  topic            TopicQueue? @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  logs             RunLog[]
+  article          Article?
+  qaReports        QaReport[]
+
+  @@index([startedAt(sort: Desc)], map: "idx_automation_runs_started")
+  @@map("automation_runs")
+}
+
+model RunLog {
+  id         String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  runId      String        @map("run_id") @db.Uuid
+  stepNumber Int           @map("step_number")
+  stepKey    String        @map("step_key")
+  stepLabel  String        @map("step_label")
+  status     String
+  message    String
+  metadata   Json          @default("{}")
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  run        AutomationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, createdAt], map: "idx_run_logs_run_id")
+  @@map("run_logs")
+}
+
+model Article {
+  id                   String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  runId                String        @unique @map("run_id") @db.Uuid
+  topicId              String?       @map("topic_id") @db.Uuid
+  triggerType          String        @map("trigger_type")
+  scheduledDateWib     DateTime?     @map("scheduled_date_wib") @db.Date
+  category             String
+  status               String        @default("ready_for_review")
+  title                String
+  seoTitle             String        @map("seo_title")
+  slug                 String        @unique
+  metaDescription      String        @map("meta_description")
+  primaryKeyword       String        @map("primary_keyword")
+  secondaryKeywords    Json          @default("[]") @map("secondary_keywords")
+  searchIntent         String        @map("search_intent")
+  directAnswer         String        @map("direct_answer")
+  directAnswerWords    Int           @default(0) @map("direct_answer_words")
+  keyTakeaways         Json          @default("[]") @map("key_takeaways")
+  bodyMarkdown         String        @map("body_markdown")
+  faqs                 Json          @default("[]")
+  referencesJson       Json          @default("[]") @map("references_json")
+  internalLinks        Json          @default("[]") @map("internal_links")
+  imageAltSuggestions  Json          @default("[]") @map("image_alt_suggestions")
+  jsonLd               Json          @default("{}") @map("json_ld")
+  authorName           String        @default("Tim Editorial Satu Persen (Demo Automasi)") @map("author_name")
+  reviewerPlaceholder  String        @default("[menunggu peninjau dari Satu Persen]") @map("reviewer_placeholder")
+  hasCrisisDisclaimer  Boolean       @default(false) @map("has_crisis_disclaimer")
+  crisisDisclaimerText String?       @map("crisis_disclaimer_text")
+  wordCount            Int           @default(0) @map("word_count")
+  readingTimeMinutes   Int           @default(5) @map("reading_time_minutes")
+  publishedAt          DateTime      @default(now()) @map("published_at") @db.Timestamptz(6)
+  updatedAt            DateTime      @default(now()) @map("updated_at") @db.Timestamptz(6)
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  run                  AutomationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  topic                TopicQueue?   @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  qaReport             QaReport?
+
+  @@index([triggerType, scheduledDateWib(sort: Desc)], map: "idx_articles_trigger_date")
+  @@index([category], map: "idx_articles_category")
+  @@map("articles")
+}
+
+model QaReport {
+  id                  String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  articleId           String?       @unique @map("article_id") @db.Uuid
+  runId               String        @map("run_id") @db.Uuid
+  passed              Boolean
+  seoScore            Int           @map("seo_score")
+  aeoScore            Int           @map("aeo_score")
+  geoScore            Int           @map("geo_score")
+  overallScore        Int           @map("overall_score")
+  seoReasons          Json          @default("[]") @map("seo_reasons")
+  aeoReasons          Json          @default("[]") @map("aeo_reasons")
+  geoReasons          Json          @default("[]") @map("geo_reasons")
+  criticalFailures    Json          @default("[]") @map("critical_failures")
+  deterministicChecks Json          @default("{}") @map("deterministic_checks")
+  judgeSummary        String?       @map("judge_summary")
+  revisionAttempt     Int           @default(0) @map("revision_attempt")
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  article             Article?      @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  run                 AutomationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@map("qa_reports")
+}

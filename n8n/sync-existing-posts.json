@@ -1,0 +1,249 @@
+{
+  "name": "Satu Persen - Sync Existing Blog Posts (Polite Crawl)",
+  "nodes": [
+    {
+      "id": "sync-manual",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "sync-cron",
+      "name": "Weekly Refresh (Sun 02:00 WIB)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 2 * * 0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sync-robots",
+      "name": "1. Fetch robots.txt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        100
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://satupersen.net/robots.txt",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "SatuPersenBlogAutomationDemo/1.0 (+educational-assignment; polite-crawl)"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "sync-check-robots",
+      "name": "2. Verify robots.txt Policy",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const robots = String($input.first().json.data || '');\nif (/Disallow:\\s*\\/blog\\/?$/im.test(robots)) {\n  throw new Error('robots.txt disallows /blog — aborting politely.');\n}\nconst match = robots.match(/Sitemap:\\s*(\\S+)/i);\nconst sitemapUrl = match ? match[1].trim() : 'https://satupersen.net/sitemap.xml';\nreturn [{ json: { sitemapUrl } }];"
+      }
+    },
+    {
+      "id": "sync-wait",
+      "name": "3. Polite Delay (2s)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        700,
+        100
+      ],
+      "parameters": {
+        "amount": 2,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "sync-sitemap",
+      "name": "4. Fetch sitemap.xml",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        920,
+        100
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.sitemapUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "SatuPersenBlogAutomationDemo/1.0 (+educational-assignment; polite-crawl)"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "sync-parse",
+      "name": "5. Parse Blog URLs & Batch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1140,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const xml = String($input.first().json.data || '');\nconst locs = [...xml.matchAll(/<loc>(.*?)<\\/loc>/gi)].map((m) => m[1].trim());\nconst seen = new Set();\nconst rows = [];\n\nfor (const url of locs) {\n  if (!url.includes('/blog/')) continue;\n  if (url.includes('/blog/tag/') || url.includes('/blog/author/')) continue;\n  const m = url.match(/\\/blog\\/([^/?#]+)\\/?$/i);\n  if (!m) continue;\n  const slug = m[1].toLowerCase();\n  if (['tag', 'author', 'category', 'page'].includes(slug) || seen.has(slug)) continue;\n  seen.add(slug);\n  const title = slug.replace(/[-_]+/g, ' ').replace(/\\b\\w/g, (c) => c.toUpperCase()).trim();\n  rows.push({ url: url.replace(/\\/$/, ''), slug, inferred_title: title });\n}\n\n// Split into batches of 500 JSON items for fast jsonb_to_recordset upsert\nconst batches = [];\nfor (let i = 0; i < rows.length; i += 500) {\n  batches.push({ json: { batchIndex: batches.length + 1, count: Math.min(500, rows.length - i), payload: JSON.stringify(rows.slice(i, i + 500)) } });\n}\nreturn batches;"
+      }
+    },
+    {
+      "id": "sync-upsert",
+      "name": "6. Upsert Batch to existing_posts",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1360,
+        100
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Satu Persen Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO existing_posts (url, slug, inferred_title, source, last_seen_at)\nSELECT url, slug, inferred_title, 'satupersen_sitemap', NOW()\nFROM jsonb_to_recordset($1::jsonb) AS x(url text, slug text, inferred_title text)\nON CONFLICT (slug) DO UPDATE\nSET url = EXCLUDED.url, last_seen_at = NOW();",
+        "options": {
+          "queryReplacement": "={{ [ $json.payload ] }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "1. Fetch robots.txt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly Refresh (Sun 02:00 WIB)": {
+      "main": [
+        [
+          {
+            "node": "1. Fetch robots.txt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1. Fetch robots.txt": {
+      "main": [
+        [
+          {
+            "node": "2. Verify robots.txt Policy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Verify robots.txt Policy": {
+      "main": [
+        [
+          {
+            "node": "3. Polite Delay (2s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Polite Delay (2s)": {
+      "main": [
+        [
+          {
+            "node": "4. Fetch sitemap.xml",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Fetch sitemap.xml": {
+      "main": [
+        [
+          {
+            "node": "5. Parse Blog URLs & Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5. Parse Blog URLs & Batch": {
+      "main": [
+        [
+          {
+            "node": "6. Upsert Batch to existing_posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "tags": [
+    {
+      "name": "satupersen-demo"
+    }
+  ]
+}
