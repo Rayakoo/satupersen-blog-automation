@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { RunNowPanel } from "@/components/RunNowPanel";
+import { SystemExplainer } from "@/components/SystemExplainer";
 import {
   categoryBadgeClass,
   categoryLabel,
@@ -184,6 +185,9 @@ export default async function DashboardPage() {
           </p>
         </div>
       </section>
+
+      {/* NON-TECHNICAL VISUAL EXPLAINER & AUDIT STANDARD */}
+      <SystemExplainer />
 
       {/* LIVE TRIGGER PANEL */}
       <RunNowPanel

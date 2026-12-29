@@ -62,6 +62,50 @@ interface ArticleViewProps {
   qa: QaViewData | null;
 }
 
+const CHECK_LABELS: Record<string, { label: string; unit?: string }> = {
+  // SEO
+  titleSyncOk: { label: "Judul Google (SEO Title) & H1 Sinkron" },
+  titleLenOk: { label: "Panjang Judul Ideal (35–72 karakter)" },
+  metaOk: { label: "Meta Description Utuh (Tidak Terpotong)" },
+  metaLen: { label: "Panjang Meta Description", unit: "karakter" },
+  slugOk: { label: "Slug URL Pendek & Bersih (3–7 kata)" },
+  slugWords: { label: "Jumlah Kata pada Slug", unit: "kata" },
+  headingHierarchyOk: { label: "Urutan Heading Rapi (H1 → H2 → H3)" },
+  noDuplicateH2: { label: "Bebas Subjudul (H2) Duplikat" },
+  internalLinksOk: { label: "Internal Link ke Layanan Resmi Satu Persen Valid" },
+  invalidInternalLinksCount: { label: "Jumlah Internal Link di Luar Whitelist", unit: "link" },
+  altTextOk: { label: "Alt Text Gambar Deskriptif (≥ 5 kata)" },
+  // AEO
+  directAnswerOk: { label: "Jawaban Langsung di Awal 40–60 Kata" },
+  directAnswerWords: { label: "Jumlah Kata Jawaban Langsung", unit: "kata" },
+  takeawaysOk: { label: "Kotak Key Takeaways (3–5 poin)" },
+  h2QuestionCount: { label: "Subjudul H2 Berbentuk Pertanyaan", unit: "judul" },
+  faqsOk: { label: "Blok FAQ Minimal 4 Pertanyaan" },
+  faqCount: { label: "Jumlah Pertanyaan FAQ", unit: "FAQ" },
+  jsonLdOk: { label: "Structured Data JSON-LD Valid (BlogPosting + FAQ)" },
+  // GEO & Safety
+  refsGroundedOk: { label: "100% Link Referensi Hidup (HTTP 200)" },
+  refsCount: { label: "Jumlah Referensi Terverifikasi", unit: "sumber" },
+  hallucinatedRefsCount: { label: "Jumlah Link Karangan / Tidak Valid", unit: "link" },
+  noDiagnosisOrCurePromise: { label: "Bebas Diagnosis Medis & Janji Sembuh" },
+  crisisOk: { label: "Disclaimer Krisis 119 / Healing119 Tersedia" },
+  reviewerOk: { label: "Label Peninjau [menunggu peninjau dari Satu Persen]" },
+};
+
+const GROUP_LABELS: Record<string, string> = {
+  seo: "SEO — Mudah Ditemukan di Google",
+  aeo: "AEO — Jawaban Langsung & Schema",
+  geo: "GEO & Keamanan — Sumber Kredibel",
+};
+
+function formatCheckValue(key: string, value: unknown): string {
+  if (typeof value === "boolean") {
+    return value ? "LOLOS" : "PERLU PERBAIKAN";
+  }
+  const unit = CHECK_LABELS[key]?.unit;
+  return unit ? `${String(value)} ${unit}` : String(value);
+}
+
 function ScoreCard({
   label,
   score,
@@ -472,32 +516,50 @@ export function ArticleDetailTabs({ article, qa }: ArticleViewProps) {
                 />
               </div>
 
-              {/* Deterministic Checks Matrix */}
+              {/* Deterministic Checks Matrix (Human-Readable Indonesian Labels) */}
               {qa.deterministicChecks && Object.keys(qa.deterministicChecks).length > 0 && (
                 <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Detail Cek Otomatis (Deterministic Code Rules)
-                  </h3>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Rincian Pemeriksaan Otomatis (Bobot 60% Aturan Objektif + 40% Editor AI)
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Setiap kriteria di bawah ini diperiksa secara otomatis oleh kode program sebelum artikel berstatus &ldquo;siap ditinjau&rdquo;.
+                    </p>
+                  </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                     {Object.entries(qa.deterministicChecks).map(([group, entries]) => (
-                      <div key={group} className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
-                        <div className="font-bold uppercase text-slate-700">{group}</div>
-                        {Object.entries(entries || {}).map(([k, v]) => (
-                          <div key={k} className="flex items-center justify-between gap-2">
-                            <span className="text-slate-600 font-mono text-[11px]">{k}</span>
-                            <span
-                              className={`font-semibold ${
-                                v === true
-                                  ? "text-emerald-700"
-                                  : v === false
-                                  ? "text-rose-700"
-                                  : "text-slate-800"
-                              }`}
-                            >
-                              {typeof v === "boolean" ? (v ? "PASS" : "FAIL") : String(v)}
-                            </span>
-                          </div>
-                        ))}
+                      <div key={group} className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2.5">
+                        <div className="font-bold text-slate-800 pb-1.5 border-b border-slate-200">
+                          {GROUP_LABELS[group] || group.toUpperCase()}
+                        </div>
+                        {Object.entries(entries || {}).map(([k, v]) => {
+                          const meta = CHECK_LABELS[k];
+                          const isZeroBadCount =
+                            (k === "invalidInternalLinksCount" || k === "hallucinatedRefsCount") &&
+                            Number(v) === 0;
+                          const isBadCount =
+                            (k === "invalidInternalLinksCount" || k === "hallucinatedRefsCount") &&
+                            Number(v) > 0;
+                          return (
+                            <div key={k} className="flex items-start justify-between gap-3">
+                              <span className="text-slate-700 leading-snug">
+                                {meta?.label || k}
+                              </span>
+                              <span
+                                className={`font-bold shrink-0 px-2 py-0.5 rounded-full text-[11px] ${
+                                  v === true || isZeroBadCount
+                                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                    : v === false || isBadCount
+                                    ? "bg-rose-50 text-rose-700 border border-rose-200"
+                                    : "bg-white text-slate-800 border border-slate-200"
+                                }`}
+                              >
+                                {formatCheckValue(k, v)}
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
                     ))}
                   </div>

@@ -44,6 +44,11 @@ export default async function RunsPage() {
         </div>
       </div>
 
+      <div className="rounded-2xl bg-sp-50/70 border border-sp-100 p-4 text-xs text-slate-700 leading-relaxed">
+        <strong className="text-slate-900">Transparansi Penghitungan Biaya:</strong>{" "}
+        Jumlah token diambil langsung dari <code>usageMetadata</code> resmi API Gemini setiap kali eksekusi selesai (bukan angka tebakan). Meski lingkungan demo berjalan pada <em>Free Tier</em> (Rp0 riil), biaya di bawah disimulasikan memakai tarif komersial <em>Paid Tier</em> resmi (<strong>Gemini 3.8 Flash</strong> $0,75/1M input &amp; $3,75/1M output; <strong>Gemini 3.5 Flash-Lite</strong> $0,30/1M input &amp; $2,50/1M output; <strong>Tavily Search</strong> $0,005/query; kurs Rp16.200/USD) agar realistis untuk skala produksi Satu Persen.
+      </div>
+
       {runs.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">
           Belum ada riwayat eksekusi. Jalankan demo manual dari Dashboard atau tunggu jadwal harian 07:00 WIB.
@@ -143,11 +148,22 @@ export default async function RunsPage() {
                         {formatUsd(Number(r.estimatedCostUsd))} &middot;{" "}
                         {r.totalTokens.toLocaleString("id-ID")} tok
                       </div>
-                      {r.modelWriter && (
-                        <div className="text-[10px] font-mono text-slate-400">
-                          {r.modelWriter}
+                      <details className="mt-1 text-[11px] text-slate-500">
+                        <summary className="cursor-pointer hover:text-sp-600 font-medium">
+                          Rincian token &amp; API
+                        </summary>
+                        <div className="mt-1.5 space-y-0.5 bg-slate-50 border border-slate-200 rounded-lg p-2 text-[11px] text-slate-700">
+                          <div>Input tokens: <strong>{r.promptTokens.toLocaleString("id-ID")}</strong></div>
+                          <div>Output + thinking: <strong>{r.completionTokens.toLocaleString("id-ID")}</strong></div>
+                          <div>Tavily Search: <strong>{r.searchApiCalls}× query</strong></div>
+                          {r.modelWriter && (
+                            <div className="pt-1 border-t border-slate-200 text-[10px] font-mono text-slate-500">
+                              Writer: {r.modelWriter}
+                              {r.modelFast ? ` · Fast: ${r.modelFast}` : ""}
+                            </div>
+                          )}
                         </div>
-                      )}
+                      </details>
                     </td>
                   </tr>
                 ))}
