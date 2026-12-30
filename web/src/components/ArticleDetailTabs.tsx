@@ -331,12 +331,13 @@ export function ArticleDetailTabs({ article, qa }: ArticleViewProps) {
                   {article.references.map((ref, idx) => (
                     <li
                       key={idx}
-                      className="rounded-md border border-border bg-muted/20 p-3.5 space-y-1"
+                      id={`ref-${idx + 1}`}
+                      className="scroll-mt-24 rounded-md border border-border bg-muted/20 p-3.5 space-y-1 target:ring-2 target:ring-primary"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <span className="font-mono text-xs font-semibold text-muted-foreground mr-2">
-                            [{ref.sourceId || `S${idx + 1}`}]
+                            [{idx + 1}]
                           </span>
                           <a
                             href={ref.url}

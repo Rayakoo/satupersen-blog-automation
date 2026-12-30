@@ -40,8 +40,17 @@ function yamlStr(input: string): string {
   return JSON.stringify(String(input || ""));
 }
 
+export function linkifyInlineCitations(html: string): string {
+  return String(html || "").replace(/\[S(\d+)\]/g, (_match, num) => {
+    const n = Number(num);
+    if (!Number.isFinite(n) || n < 1) return _match;
+    return `<a href="#ref-${n}" title="Lihat Referensi ${n}" class="no-underline text-muted-foreground hover:text-foreground font-mono text-[11px] align-super ml-0.5">[${n}]</a>`;
+  });
+}
+
 export function renderMarkdownToHtml(markdown: string): string {
-  return marked.parse(markdown || "", { gfm: true, breaks: false, async: false }) as string;
+  const rawHtml = marked.parse(markdown || "", { gfm: true, breaks: false, async: false }) as string;
+  return linkifyInlineCitations(rawHtml);
 }
 
 export function buildExportMarkdown(article: Article & { qaReport?: QaReport | null }): string {
@@ -177,6 +186,8 @@ ${jsonLdScript}
     .faq-item { border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px 20px; margin-bottom: 12px; }
     .faq-item h3 { margin: 0 0 8px; font-size: 1.05rem; }
     .refs { font-size: 14px; color: #334155; }
+    .refs li { margin-bottom: 8px; }
+    .content a[href^="#ref-"] { font-size: 11px; vertical-align: super; text-decoration: none; color: #475569; font-weight: 600; margin-left: 2px; }
     .crisis { background: #fff1f2; border: 1px solid #fecdd3; color: #9f1239; border-radius: 12px; padding: 16px 20px; margin-top: 28px; font-size: 14px; }
     figure { margin: 24px 0; padding: 16px; border: 1px dashed #cbd5e1; border-radius: 10px; background: #f8fafc; font-size: 13px; color: #475569; }
   </style>
@@ -235,8 +246,8 @@ ${jsonLdScript}
       refs.length > 0
         ? `<section class="refs"><h2>Referensi Terverifikasi</h2><ol>${refs
             .map(
-              (r) =>
-                `<li><a href="${escapeHtml(r.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(
+              (r, idx) =>
+                `<li id="ref-${idx + 1}"><a href="${escapeHtml(r.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(
                   r.title
                 )}</a>${r.publisher ? ` (${escapeHtml(r.publisher)})` : ""}</li>`
             )
