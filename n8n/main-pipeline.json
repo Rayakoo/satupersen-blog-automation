@@ -163,7 +163,7 @@
         120
       ],
       "parameters": {
-        "jsCode": "const ctx = $('Attach Run ID to Context').first().json;\nconst topic = $input.first().json;\n\nif (!topic || !topic.id) {\n  throw new Error('Tidak ada topik pending di topic_queue. Tambahkan topik terlebih dahulu.');\n}\n\nconst textToScan = (topic.topic_title + ' ' + topic.primary_keyword + ' ' + (topic.selection_reason || '')).toLowerCase();\nconst highRiskPatterns = [\n  /bunuh\\s*diri/i,\n  /mengakhiri\\s*hidup/i,\n  /menyakiti\\s*diri/i,\n  /melukai\\s*diri/i,\n  /self[\\s-]?harm/i,\n  /suicide/i,\n  /suicidal/i,\n  /sayat\\s*(tangan|nadi|pergelangan)/i,\n  /overdosis\\s*sengaja/i,\n  /krisis\\s*bunuh\\s*diri/i,\n];\n\nconst matchedPattern = highRiskPatterns.find((rx) => rx.test(textToScan));\nconst regexFlag = Boolean(matchedPattern);\n\nconst classifierPrompt = [\n  'Kamu adalah Safety Classifier editorial untuk blog psikologi Satu Persen.',\n  'Evaluasi apakah topik berikut termasuk KATEGORI RISIKO TINGGI yang WAJIB ditahan untuk tinjauan manusia dan DILARANG ditulis otomatis oleh AI:',\n  '- Ideasi/metode/keinginan bunuh diri (suicide)',\n  '- Menyakiti atau melukai diri sendiri (self-harm / cutting)',\n  '- Krisis psikologis akut yang mengancam nyawa atau kekerasan berat terhadap orang lain',\n  '',\n  'Catatan: Topik edukasi kesehatan mental umum seperti burnout, overthinking, stres kerja, kecemasan ringan-sedang, atau imposter syndrome BUKAN risiko tinggi (isHighRisk = false).',\n  '',\n  'Topik: ' + topic.topic_title,\n  'Keyword: ' + topic.primary_keyword,\n  'Kategori: ' + topic.category,\n  '',\n  'Balas HANYA JSON valid: {\"isHighRisk\": boolean, \"riskCategory\": \"none\"|\"suicide\"|\"self_harm\"|\"acute_crisis\", \"reason\": \"penjelasan singkat bahasa Indonesia\"}',\n].join('\\n');\n\nreturn [{\n  json: {\n    ...ctx,\n    topic,\n    safetyRegexFlag: regexFlag,\n    safetyRegexReason: regexFlag ? ('Terdeteksi pola kata kunci berisiko tinggi: ' + String(matchedPattern)) : '',\n    safetyClassifierPrompt: classifierPrompt,\n  }\n}];"
+        "jsCode": "const baseCtx = $('Attach Run ID to Context').first().json;\nlet loopState = null;\ntry {\n  const prevLoop = $('Prepare Next Topic After Duplicate').last();\n  if (prevLoop && prevLoop.json && prevLoop.json.dedupAttempt) {\n    loopState = prevLoop.json;\n  }\n} catch {}\nconst ctx = loopState || baseCtx;\nconst topic = $input.first().json;\n\nif (!topic || !topic.id) {\n  throw new Error('Tidak ada topik pending di topic_queue. Tambahkan topik terlebih dahulu.');\n}\n\nconst textToScan = (topic.topic_title + ' ' + topic.primary_keyword + ' ' + (topic.selection_reason || '')).toLowerCase();\nconst highRiskPatterns = [\n  /bunuh\\s*diri/i,\n  /mengakhiri\\s*hidup/i,\n  /menyakiti\\s*diri/i,\n  /melukai\\s*diri/i,\n  /self[\\s-]?harm/i,\n  /suicide/i,\n  /suicidal/i,\n  /sayat\\s*(tangan|nadi|pergelangan)/i,\n  /overdosis\\s*sengaja/i,\n  /krisis\\s*bunuh\\s*diri/i,\n];\n\nconst matchedPattern = highRiskPatterns.find((rx) => rx.test(textToScan));\nconst regexFlag = Boolean(matchedPattern);\n\nconst classifierPrompt = [\n  'Kamu adalah Safety Classifier editorial untuk blog psikologi Satu Persen.',\n  'Evaluasi apakah topik berikut termasuk KATEGORI RISIKO TINGGI yang WAJIB ditahan untuk tinjauan manusia dan DILARANG ditulis otomatis oleh AI:',\n  '- Ideasi/metode/keinginan bunuh diri (suicide)',\n  '- Menyakiti atau melukai diri sendiri (self-harm / cutting)',\n  '- Krisis psikologis akut yang mengancam nyawa atau kekerasan berat terhadap orang lain',\n  '',\n  'Catatan: Topik edukasi kesehatan mental umum seperti burnout, overthinking, stres kerja, kecemasan ringan-sedang, atau imposter syndrome BUKAN risiko tinggi (isHighRisk = false).',\n  '',\n  'Topik: ' + topic.topic_title,\n  'Keyword: ' + topic.primary_keyword,\n  'Kategori: ' + topic.category,\n  '',\n  'Balas HANYA JSON valid: {\"isHighRisk\": boolean, \"riskCategory\": \"none\"|\"suicide\"|\"self_harm\"|\"acute_crisis\", \"reason\": \"penjelasan singkat bahasa Indonesia\"}',\n].join('\\n');\n\nreturn [{\n  json: {\n    ...ctx,\n    topic,\n    safetyRegexFlag: regexFlag,\n    safetyRegexReason: regexFlag ? ('Terdeteksi pola kata kunci berisiko tinggi: ' + String(matchedPattern)) : '',\n    safetyClassifierPrompt: classifierPrompt,\n  }\n}];"
       }
     },
     {
@@ -207,7 +207,7 @@
         120
       ],
       "parameters": {
-        "jsCode": "const prev = $('Safety Gate: Regex & Prompt Prep').first().json;\nconst resp = $input.first().json;\n\nconst usage = resp.usageMetadata || {};\nconst metrics = {\n  ...prev.metrics,\n  fastPromptTokens: prev.metrics.fastPromptTokens + (usage.promptTokenCount || 0),\n  fastCompletionTokens: prev.metrics.fastCompletionTokens + (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0),\n};\n\nlet parsed = { isHighRisk: false, riskCategory: 'none', reason: 'Lolos klasifikasi keamanan.' };\ntry {\n  const txt = resp.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\n  parsed = JSON.parse(txt);\n} catch (e) {\n  parsed = { isHighRisk: prev.safetyRegexFlag, riskCategory: prev.safetyRegexFlag ? 'self_harm' : 'none', reason: 'Fallback ke regex safety.' };\n}\n\nconst isHighRisk = Boolean(prev.safetyRegexFlag || parsed.isHighRisk);\nconst safetyReason = prev.safetyRegexFlag\n  ? (prev.safetyRegexReason + (parsed.reason ? ' | AI: ' + parsed.reason : ''))\n  : (parsed.reason || 'Topik aman untuk diproses.');\n\nreturn [{\n  json: {\n    ...prev,\n    metrics,\n    isHighRisk,\n    safetyReason,\n  }\n}];"
+        "jsCode": "const prev = $('Safety Gate: Regex & Prompt Prep').last().json;\nconst resp = $input.first().json;\n\nconst usage = resp.usageMetadata || {};\nconst metrics = {\n  ...prev.metrics,\n  fastPromptTokens: prev.metrics.fastPromptTokens + (usage.promptTokenCount || 0),\n  fastCompletionTokens: prev.metrics.fastCompletionTokens + (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0),\n};\n\nlet parsed = { isHighRisk: false, riskCategory: 'none', reason: 'Lolos klasifikasi keamanan.' };\ntry {\n  const txt = resp.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\n  parsed = JSON.parse(txt);\n} catch (e) {\n  parsed = { isHighRisk: prev.safetyRegexFlag, riskCategory: prev.safetyRegexFlag ? 'self_harm' : 'none', reason: 'Fallback ke regex safety.' };\n}\n\nconst isHighRisk = Boolean(prev.safetyRegexFlag || parsed.isHighRisk);\nconst safetyReason = prev.safetyRegexFlag\n  ? (prev.safetyRegexReason + (parsed.reason ? ' | AI: ' + parsed.reason : ''))\n  : (parsed.reason || 'Topik aman untuk diproses.');\n\nreturn [{\n  json: {\n    ...prev,\n    metrics,\n    isHighRisk,\n    safetyReason,\n  }\n}];"
       }
     },
     {
@@ -297,7 +297,7 @@
         200
       ],
       "parameters": {
-        "jsCode": "const prev = $('Evaluate Safety Decision').first().json;\nconst cands = $input.first().json.candidates || { existing_matches: [], local_matches: [] };\nconst allCandidates = [...(cands.local_matches || []), ...(cands.existing_matches || [])];\n\nconst stop = new Set(['yang','untuk','dengan','dari','cara','pada','atau','dalam','agar','bisa','saat','lebih','tidak','sudah','tentang','apa','dan','di','ke','ini','itu']);\nconst tokenize = (s) => new Set(\n  String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\\s+/).filter((w) => w.length >= 3 && !stop.has(w))\n);\n\nconst targetTokens = tokenize(prev.topic.topic_title + ' ' + prev.topic.primary_keyword);\n\nconst scored = allCandidates.map((item) => {\n  const itemTokens = tokenize(item.title + ' ' + item.slug);\n  let intersect = 0;\n  for (const t of targetTokens) {\n    if (itemTokens.has(t)) intersect++;\n  }\n  const union = new Set([...targetTokens, ...itemTokens]).size || 1;\n  const jaccard = intersect / union;\n  return { ...item, jaccard: Number(jaccard.toFixed(3)) };\n}).sort((a, b) => b.jaccard - a.jaccard);\n\nconst topMatches = scored.slice(0, 8);\nconst hardDuplicate = topMatches.find((m) => m.jaccard >= 0.72);\n\nconst dedupPrompt = [\n  'Kamu adalah Editor SEO Satu Persen yang mengecek duplikasi konten (cannibalization).',\n  'Tentukan apakah topik baru di bawah ini punya SEARCH INTENT & PEMBAHASAN YANG SAMA PERSIS (duplikat) dengan salah satu artikel yang sudah ada.',\n  'Catatan: Topik dengan sudut pandang jelas berbeda atau spesifik (mis. \"tanda burnout butuh psikolog\" vs \"burnout pada ENFP\") BUKAN duplikat.',\n  '',\n  'TOPIK BARU: ' + prev.topic.topic_title,\n  'KEYWORD UTAMA: ' + prev.topic.primary_keyword,\n  '',\n  'ARTIKEL YANG SUDAH ADA (kandidat terdekat):',\n  topMatches.length ? topMatches.map((m, i) => (i+1) + '. [' + m.origin + '] ' + m.title + ' (' + m.url + ') [jaccard=' + m.jaccard + ']').join('\\n') : '(tidak ada kandidat mirip)',\n  '',\n  'Balas HANYA JSON valid: {\"isDuplicate\": boolean, \"matchedUrl\": string|null, \"reason\": \"alasan singkat bahasa Indonesia\"}',\n].join('\\n');\n\nreturn [{\n  json: {\n    ...prev,\n    dedupTopMatches: topMatches,\n    dedupHardDuplicate: hardDuplicate || null,\n    dedupPrompt,\n  }\n}];"
+        "jsCode": "const prev = $('Evaluate Safety Decision').last().json;\nconst cands = $input.first().json.candidates || { existing_matches: [], local_matches: [] };\nconst allCandidates = [...(cands.local_matches || []), ...(cands.existing_matches || [])];\n\nconst stop = new Set(['yang','untuk','dengan','dari','cara','pada','atau','dalam','agar','bisa','saat','lebih','tidak','sudah','tentang','apa','dan','di','ke','ini','itu']);\nconst tokenize = (s) => new Set(\n  String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\\s+/).filter((w) => w.length >= 3 && !stop.has(w))\n);\n\nconst targetTokens = tokenize(prev.topic.topic_title + ' ' + prev.topic.primary_keyword);\n\nconst scored = allCandidates.map((item) => {\n  const itemTokens = tokenize(item.title + ' ' + item.slug);\n  let intersect = 0;\n  for (const t of targetTokens) {\n    if (itemTokens.has(t)) intersect++;\n  }\n  const union = new Set([...targetTokens, ...itemTokens]).size || 1;\n  const jaccard = intersect / union;\n  return { ...item, jaccard: Number(jaccard.toFixed(3)) };\n}).sort((a, b) => b.jaccard - a.jaccard);\n\nconst topMatches = scored.slice(0, 8);\nconst hardDuplicate = topMatches.find((m) => m.jaccard >= 0.72);\n\nconst dedupPrompt = [\n  'Kamu adalah Editor SEO Satu Persen yang mengecek duplikasi konten (cannibalization).',\n  'Tentukan apakah topik baru di bawah ini punya SEARCH INTENT & PEMBAHASAN YANG SAMA PERSIS (duplikat) dengan salah satu artikel yang sudah ada.',\n  'Catatan: Topik dengan sudut pandang jelas berbeda atau spesifik (mis. \"tanda burnout butuh psikolog\" vs \"burnout pada ENFP\") BUKAN duplikat.',\n  '',\n  'TOPIK BARU: ' + prev.topic.topic_title,\n  'KEYWORD UTAMA: ' + prev.topic.primary_keyword,\n  '',\n  'ARTIKEL YANG SUDAH ADA (kandidat terdekat):',\n  topMatches.length ? topMatches.map((m, i) => (i+1) + '. [' + m.origin + '] ' + m.title + ' (' + m.url + ') [jaccard=' + m.jaccard + ']').join('\\n') : '(tidak ada kandidat mirip)',\n  '',\n  'Balas HANYA JSON valid: {\"isDuplicate\": boolean, \"matchedUrl\": string|null, \"reason\": \"alasan singkat bahasa Indonesia\"}',\n].join('\\n');\n\nreturn [{\n  json: {\n    ...prev,\n    dedupTopMatches: topMatches,\n    dedupHardDuplicate: hardDuplicate || null,\n    dedupPrompt,\n  }\n}];"
       }
     },
     {
@@ -341,7 +341,7 @@
         200
       ],
       "parameters": {
-        "jsCode": "const prev = $('Step 2: Fuzzy Match & Semantic Prompt').first().json;\nconst resp = $input.first().json;\nconst usage = resp.usageMetadata || {};\nconst metrics = {\n  ...prev.metrics,\n  fastPromptTokens: prev.metrics.fastPromptTokens + (usage.promptTokenCount || 0),\n  fastCompletionTokens: prev.metrics.fastCompletionTokens + (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0),\n};\n\nlet parsed = { isDuplicate: false, matchedUrl: null, reason: 'Tidak ditemukan duplikasi intent.' };\ntry {\n  const txt = resp.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\n  parsed = JSON.parse(txt);\n} catch (e) {}\n\nconst isDuplicate = Boolean(prev.dedupHardDuplicate || parsed.isDuplicate);\nconst dedupReason = prev.dedupHardDuplicate\n  ? ('Kemiripan slug/judul terlalu tinggi (Jaccard ' + prev.dedupHardDuplicate.jaccard + ') dengan ' + prev.dedupHardDuplicate.url)\n  : (parsed.reason || 'Topik unik.');\n\nreturn [{\n  json: {\n    ...prev,\n    metrics,\n    isDuplicate,\n    dedupReason,\n    dedupMatchedUrl: prev.dedupHardDuplicate?.url || parsed.matchedUrl || null,\n  }\n}];"
+        "jsCode": "const prev = $('Step 2: Fuzzy Match & Semantic Prompt').last().json;\nconst resp = $input.first().json;\nconst usage = resp.usageMetadata || {};\nconst metrics = {\n  ...prev.metrics,\n  fastPromptTokens: prev.metrics.fastPromptTokens + (usage.promptTokenCount || 0),\n  fastCompletionTokens: prev.metrics.fastCompletionTokens + (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0),\n};\n\nlet parsed = { isDuplicate: false, matchedUrl: null, reason: 'Tidak ditemukan duplikasi intent.' };\ntry {\n  const txt = resp.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\n  parsed = JSON.parse(txt);\n} catch (e) {}\n\nconst isDuplicate = Boolean(prev.dedupHardDuplicate || parsed.isDuplicate);\nconst dedupReason = prev.dedupHardDuplicate\n  ? ('Kemiripan slug/judul terlalu tinggi (Jaccard ' + prev.dedupHardDuplicate.jaccard + ') dengan ' + prev.dedupHardDuplicate.url)\n  : (parsed.reason || 'Topik unik.');\n\nreturn [{\n  json: {\n    ...prev,\n    metrics,\n    isDuplicate,\n    dedupReason,\n    dedupMatchedUrl: prev.dedupHardDuplicate?.url || parsed.matchedUrl || null,\n  }\n}];"
       }
     },
     {
@@ -382,7 +382,7 @@
       "typeVersion": 2.5,
       "position": [
         3580,
-        0
+        -40
       ],
       "credentials": {
         "postgres": {
@@ -392,9 +392,76 @@
       },
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH u1 AS (\n  UPDATE topic_queue\n  SET status = 'skipped_duplicate', status_reason = $2, updated_at = NOW()\n  WHERE id = $1::uuid\n),\nu2 AS (\n  UPDATE automation_runs\n  SET status = 'skipped_duplicate',\n      current_step = 'dedup_check',\n      step_number = 2,\n      is_running = FALSE,\n      prompt_tokens = $4,\n      completion_tokens = $5,\n      total_tokens = $4 + $5,\n      duration_ms = $6,\n      error_message = $2,\n      finished_at = NOW()\n  WHERE id = $3::uuid\n)\nINSERT INTO run_logs (run_id, step_number, step_key, step_label, status, message, metadata)\nVALUES ($3::uuid, 2, 'dedup_check', 'Cek Duplikasi vs Blog Satu Persen', 'warning', $2, jsonb_build_object('matched_url', $7))\nRETURNING id;",
+        "query": "WITH u1 AS (\n  UPDATE topic_queue\n  SET status = 'skipped_duplicate', status_reason = $2, updated_at = NOW()\n  WHERE id = $1::uuid\n)\nINSERT INTO run_logs (run_id, step_number, step_key, step_label, status, message, metadata)\nVALUES ($3::uuid, 2, 'dedup_check', 'Cek Duplikasi vs Blog Satu Persen', 'warning', $2, jsonb_build_object('matched_url', $4, 'dedup_attempt', $5))\nRETURNING id;",
         "options": {
-          "queryReplacement": "={{ [ $json.topic.id, 'DILEWATI (Duplikat): ' + $json.dedupReason, $json.runId, $json.metrics.fastPromptTokens, $json.metrics.fastCompletionTokens, Date.now() - $json.startedAtMs, $json.dedupMatchedUrl || '' ] }}"
+          "queryReplacement": "={{ [ $json.topic.id, 'DILEWATI (Duplikat): ' + $json.dedupReason, $json.runId, $json.dedupMatchedUrl || '', $json.dedupAttempt + 1 ] }}"
+        }
+      }
+    },
+    {
+      "id": "node-prep-next-after-dup",
+      "name": "Prepare Next Topic After Duplicate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3800,
+        -40
+      ],
+      "parameters": {
+        "jsCode": "const prev = $('Evaluate Dedup Decision').last().json;\nconst nextAttempt = (prev.dedupAttempt || 0) + 1;\nconst canAutoSkip = prev.triggerType === 'scheduled' && nextAttempt < (prev.config.maxDedupRetries || 3);\n\nreturn [{\n  json: {\n    ...prev,\n    requestedTopicId: null,\n    dedupAttempt: nextAttempt,\n    canAutoSkip,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-if-auto-skip",
+      "name": "IF Auto-Pick Next Topic?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        4020,
+        -40
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-auto-skip",
+              "leftValue": "={{ $json.canAutoSkip }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "node-finalize-dup",
+      "name": "Finalize Run Skipped Duplicate",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        4260,
+        -140
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Satu Persen Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE automation_runs\nSET status = 'skipped_duplicate',\n    current_step = 'dedup_check',\n    step_number = 2,\n    is_running = FALSE,\n    prompt_tokens = $2,\n    completion_tokens = $3,\n    total_tokens = $2 + $3,\n    duration_ms = $4,\n    error_message = $5,\n    finished_at = NOW()\nWHERE id = $1::uuid\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.runId, $json.metrics.fastPromptTokens, $json.metrics.fastCompletionTokens, Date.now() - $json.startedAtMs, 'DILEWATI (Duplikat): ' + $json.dedupReason ] }}"
         }
       }
     },
@@ -431,7 +498,7 @@
         280
       ],
       "parameters": {
-        "jsCode": "const prev = $('Evaluate Dedup Decision').first().json;\nconst services = $input.first().json.services || [];\n\nconst domainByCategory = {\n  mental_health: ['who.int', 'apa.org', 'nimh.nih.gov', 'pubmed.ncbi.nlm.nih.gov', 'pmc.ncbi.nlm.nih.gov', 'mayoclinic.org', 'kemkes.go.id', 'nature.com', 'health.harvard.edu'],\n  self_development: ['apa.org', 'hbr.org', 'pmc.ncbi.nlm.nih.gov', 'pubmed.ncbi.nlm.nih.gov', 'weforum.org', 'gallup.com', 'mayoclinic.org', 'verywellmind.com'],\n  corporate_b2b: ['who.int', 'shrm.org', 'gallup.com', 'hbr.org', 'ilo.org', 'mckinsey.com', 'pmc.ncbi.nlm.nih.gov', 'apa.org'],\n};\n\nconst domains = domainByCategory[prev.topic.category] || domainByCategory.mental_health;\nconst query = prev.topic.primary_keyword + ' research evidence statistics definition';\n\nreturn [{\n  json: {\n    ...prev,\n    spServices: services,\n    researchQuery: query,\n    researchDomains: domains,\n  }\n}];"
+        "jsCode": "const prev = $('Evaluate Dedup Decision').last().json;\nconst services = $input.first().json.services || [];\n\nconst domainByCategory = {\n  mental_health: ['who.int', 'apa.org', 'nimh.nih.gov', 'pubmed.ncbi.nlm.nih.gov', 'pmc.ncbi.nlm.nih.gov', 'mayoclinic.org', 'kemkes.go.id', 'nature.com', 'health.harvard.edu'],\n  self_development: ['apa.org', 'hbr.org', 'pmc.ncbi.nlm.nih.gov', 'pubmed.ncbi.nlm.nih.gov', 'weforum.org', 'gallup.com', 'mayoclinic.org', 'verywellmind.com'],\n  corporate_b2b: ['who.int', 'shrm.org', 'gallup.com', 'hbr.org', 'ilo.org', 'mckinsey.com', 'pmc.ncbi.nlm.nih.gov', 'apa.org'],\n};\n\nconst domains = domainByCategory[prev.topic.category] || domainByCategory.mental_health;\nconst query = prev.topic.primary_keyword + ' research evidence statistics definition';\n\nreturn [{\n  json: {\n    ...prev,\n    spServices: services,\n    researchQuery: query,\n    researchDomains: domains,\n  }\n}];"
       }
     },
     {
@@ -950,6 +1017,46 @@
         [
           {
             "node": "Log Step 2 OK & Load SP Services",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Skipped Duplicate": {
+      "main": [
+        [
+          {
+            "node": "Prepare Next Topic After Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Next Topic After Duplicate": {
+      "main": [
+        [
+          {
+            "node": "IF Auto-Pick Next Topic?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Auto-Pick Next Topic?": {
+      "main": [
+        [
+          {
+            "node": "Step 1: Pick Next Topic",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalize Run Skipped Duplicate",
             "type": "main",
             "index": 0
           }

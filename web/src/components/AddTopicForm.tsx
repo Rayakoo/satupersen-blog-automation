@@ -2,7 +2,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { PlusCircle, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Plus, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Separator } from "@/components/ui/separator";
 
 interface ServiceOption {
   slug: string;
@@ -62,142 +69,133 @@ export function AddTopicForm({ services }: { services: ServiceOption[] }) {
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-5">
-      <div className="flex items-center justify-between">
+    <Card>
+      <CardHeader className="py-4 flex flex-row items-center justify-between space-y-0">
         <div>
-          <h2 className="text-sm sm:text-base font-bold text-slate-900">
-            Tambah Topik ke Antrean
-          </h2>
-          <p className="text-xs text-slate-500">
-            Tambahkan topik baru beserta alasan relevansinya terhadap layanan Satu Persen.
-          </p>
+          <CardTitle className="text-sm sm:text-base">Tambah Topik ke Antrean</CardTitle>
+          <CardDescription className="text-xs mt-0.5">
+            Tambahkan ide topik baru beserta keyword target dan alasan relevansinya terhadap layanan Satu Persen.
+          </CardDescription>
         </div>
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-sp-200 bg-sp-50 text-sp-700 hover:bg-sp-100 text-xs font-semibold px-3 py-2"
-        >
-          <PlusCircle className="w-4 h-4" />
-          <span>{open ? "Tutup Form" : "Tambah Topik"}</span>
-        </button>
-      </div>
+        <Button type="button" variant="outline" size="sm" onClick={() => setOpen((v) => !v)}>
+          <Plus className="w-3.5 h-3.5" />
+          <span>{open ? "Tutup" : "Tambah Topik"}</span>
+        </Button>
+      </CardHeader>
 
       {open && (
-        <form onSubmit={handleSubmit} className="mt-5 pt-5 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Judul / Ide Topik</label>
-            <input
-              type="text"
-              required
-              value={topicTitle}
-              onChange={(e) => setTopicTitle(e.target.value)}
-              placeholder="Contoh: Cara Mengelola Kecemasan Sebelum Presentasi Kerja"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
+        <>
+          <Separator />
+          <CardContent className="pt-5">
+            <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="md:col-span-2 space-y-1.5">
+                <Label>Judul / Ide Topik</Label>
+                <Input
+                  required
+                  value={topicTitle}
+                  onChange={(e) => setTopicTitle(e.target.value)}
+                  placeholder="Contoh: Cara Mengelola Kecemasan Sebelum Presentasi Kerja"
+                />
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Primary Keyword</label>
-            <input
-              type="text"
-              required
-              value={primaryKeyword}
-              onChange={(e) => setPrimaryKeyword(e.target.value)}
-              placeholder="Contoh: cara mengatasi cemas presentasi"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
+              <div className="space-y-1.5">
+                <Label>Primary Keyword</Label>
+                <Input
+                  required
+                  value={primaryKeyword}
+                  onChange={(e) => setPrimaryKeyword(e.target.value)}
+                  placeholder="Contoh: cara mengatasi cemas presentasi"
+                />
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Kategori</label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-            >
-              <option value="mental_health">Kesehatan Mental</option>
-              <option value="self_development">Pengembangan Diri &amp; Karier</option>
-              <option value="corporate_b2b">Perusahaan &amp; B2B Training</option>
-            </select>
-          </div>
+              <div className="space-y-1.5">
+                <Label>Kategori</Label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm"
+                >
+                  <option value="mental_health">Kesehatan Mental</option>
+                  <option value="self_development">Pengembangan Diri &amp; Karier</option>
+                  <option value="corporate_b2b">Perusahaan &amp; B2B Training</option>
+                </select>
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Search Intent</label>
-            <select
-              value={searchIntent}
-              onChange={(e) => setSearchIntent(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-            >
-              <option value="informational">Informational</option>
-              <option value="commercial_investigation">Commercial Investigation</option>
-            </select>
-          </div>
+              <div className="space-y-1.5">
+                <Label>Search Intent</Label>
+                <select
+                  value={searchIntent}
+                  onChange={(e) => setSearchIntent(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm"
+                >
+                  <option value="informational">Informational</option>
+                  <option value="commercial_investigation">Commercial Investigation</option>
+                </select>
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Layanan Satu Persen Terkait</label>
-            <select
-              value={targetServiceSlug}
-              onChange={(e) => setTargetServiceSlug(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-            >
-              {services.map((s) => (
-                <option key={s.slug} value={s.slug}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
+              <div className="space-y-1.5">
+                <Label>Layanan Satu Persen Terkait</Label>
+                <select
+                  value={targetServiceSlug}
+                  onChange={(e) => setTargetServiceSlug(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm"
+                >
+                  {services.map((s) => (
+                    <option key={s.slug} value={s.slug}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Alasan Topik Dipilih
-            </label>
-            <textarea
-              required
-              rows={2}
-              value={selectionReason}
-              onChange={(e) => setSelectionReason(e.target.value)}
-              placeholder="Jelaskan mengapa topik ini relevan dengan audiens & layanan Satu Persen..."
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
+              <div className="md:col-span-2 space-y-1.5">
+                <Label>Alasan Topik Dipilih</Label>
+                <Textarea
+                  required
+                  rows={2}
+                  value={selectionReason}
+                  onChange={(e) => setSelectionReason(e.target.value)}
+                  placeholder="Jelaskan relevansi topik ini dengan audiens & layanan Satu Persen..."
+                />
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Password Demo</label>
-            <input
-              type="password"
-              required
-              value={passcode}
-              onChange={(e) => setPasscode(e.target.value)}
-              placeholder="Passcode demo"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
+              <div className="space-y-1.5">
+                <Label>Password Demo</Label>
+                <Input
+                  type="password"
+                  required
+                  value={passcode}
+                  onChange={(e) => setPasscode(e.target.value)}
+                  placeholder="Passcode demo"
+                />
+              </div>
 
-          <div className="flex items-end">
-            <button
-              type="submit"
-              disabled={loading}
-              className="rounded-xl bg-sp-500 hover:bg-sp-600 disabled:bg-slate-300 text-white text-sm font-semibold px-5 py-2.5"
-            >
-              {loading ? "Menyimpan..." : "Simpan ke Antrean"}
-            </button>
-          </div>
+              <div className="flex items-end">
+                <Button type="submit" variant="dark" disabled={loading}>
+                  {loading ? "Menyimpan..." : "Simpan ke Antrean"}
+                </Button>
+              </div>
 
-          {error && (
-            <div className="md:col-span-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-          {success && (
-            <div className="md:col-span-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Topik berhasil ditambahkan ke antrean!</span>
-            </div>
-          )}
-        </form>
+              {error && (
+                <div className="md:col-span-2">
+                  <Alert variant="destructive">
+                    <AlertTriangle className="h-4 w-4" />
+                    <AlertDescription>{error}</AlertDescription>
+                  </Alert>
+                </div>
+              )}
+              {success && (
+                <div className="md:col-span-2">
+                  <Alert variant="success">
+                    <CheckCircle2 className="h-4 w-4" />
+                    <AlertDescription>Topik berhasil ditambahkan ke antrean.</AlertDescription>
+                  </Alert>
+                </div>
+              )}
+            </form>
+          </CardContent>
+        </>
       )}
-    </div>
+    </Card>
   );
 }

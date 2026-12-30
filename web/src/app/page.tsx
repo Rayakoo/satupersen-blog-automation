@@ -3,23 +3,17 @@ import { prisma } from "@/lib/prisma";
 import { RunNowPanel } from "@/components/RunNowPanel";
 import { SystemExplainer } from "@/components/SystemExplainer";
 import {
-  categoryBadgeClass,
   categoryLabel,
   formatIdr,
   formatWibDateOnly,
   getTodayWibDateString,
-  statusBadgeClass,
   statusLabel,
 } from "@/lib/format";
-import {
-  CalendarCheck,
-  Sparkles,
-  Database,
-  Coins,
-  ArrowRight,
-  Clock,
-  ShieldCheck,
-} from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { ArrowUpRight, Clock } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -100,96 +94,154 @@ export default async function DashboardPage() {
       : 0;
 
   return (
-    <div className="space-y-8">
-      {/* HERO HEADER */}
-      <section className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sp-700 bg-sp-50 border border-sp-100 px-3 py-1 rounded-full">
-            <Sparkles className="w-3.5 h-3.5" />
-            Automasi Harian 07:00 WIB &middot; n8n + Gemini 3.8 Flash + Tavily
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-3 tracking-tight">
-            Dashboard Automasi Blog Satu Persen
+    <div className="space-y-10">
+      {/* EDITORIAL HERO */}
+      <section className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+        <div className="space-y-3 max-w-2xl">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+            <span>Automasi Harian 07:00 WIB</span>
+            <span>&middot;</span>
+            <span>n8n + Gemini 3.8 Flash + Tavily</span>
+          </div>
+          <h1 className="font-serif text-3xl sm:text-4xl font-semibold tracking-tight text-foreground leading-[1.15]">
+            Sistem Automasi Blog Satu Persen
           </h1>
-          <p className="text-sm text-slate-600 mt-1.5 max-w-2xl">
-            Setiap hari sistem memilih topik relevan, mengecek duplikasi terhadap katalog blog Satu Persen, memverifikasi sumber kredibel (HTTP 200), menulis artikel sesuai standar SEO/AEO/GEO, lalu memeriksanya sebelum berstatus <strong>&ldquo;siap ditinjau&rdquo;</strong>.
+          <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
+            Setiap hari memilih topik baru yang relevan dengan layanan Satu Persen, memfilter duplikasi terhadap katalog blog, memverifikasi sumber kredibel (HTTP 200), menulis dengan standar SEO/AEO/GEO, dan menahannya di status <strong className="text-foreground font-medium">Siap Ditinjau</strong>.
           </p>
         </div>
-        <div className="flex gap-2">
-          <Link
-            href="/queue"
-            className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700"
-          >
-            Lihat Antrean ({pendingTopics.length})
-          </Link>
-          <Link
-            href="/runs"
-            className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700"
-          >
-            Riwayat &amp; Biaya
-          </Link>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <Button asChild variant="outline" size="sm">
+            <Link href="/queue">Antrean ({pendingTopics.length})</Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/runs">Riwayat &amp; Biaya</Link>
+          </Button>
         </div>
       </section>
 
-      {/* KPI SUMMARY CARDS */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-200 p-5">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Jadwal Otomatis</span>
-            <CalendarCheck className="w-4 h-4 text-emerald-600" />
+      {/* CLEAN METRIC STRIP */}
+      <Card>
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border">
+          <div className="p-5">
+            <div className="text-xs text-muted-foreground">Jadwal Otomatis</div>
+            <div className="font-mono text-2xl font-bold text-foreground mt-1">
+              {uniqueScheduledDays}
+              <span className="text-sm font-normal text-muted-foreground"> / 3 hari</span>
+            </div>
+            <div className="text-[11px] text-muted-foreground mt-1">
+              {scheduledArticles.length} artikel dari Cron harian
+            </div>
           </div>
-          <div className="text-2xl font-extrabold text-slate-900 mt-2">
-            {uniqueScheduledDays} <span className="text-sm font-semibold text-slate-400">/ 3 hari</span>
+
+          <div className="p-5">
+            <div className="text-xs text-muted-foreground">Skor QA Rata-Rata</div>
+            <div className="font-mono text-2xl font-bold text-foreground mt-1">
+              {avgQa > 0 ? `${avgQa}/100` : "—"}
+            </div>
+            <div className="text-[11px] text-muted-foreground mt-1">
+              60% aturan kode + 40% auditor AI
+            </div>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            {scheduledArticles.length} artikel dari Cron harian 07:00 WIB
-          </p>
+
+          <div className="p-5">
+            <div className="text-xs text-muted-foreground">Biaya / Artikel</div>
+            <div className="font-mono text-2xl font-bold text-foreground mt-1">
+              {avgCostIdr > 0 ? formatIdr(avgCostIdr) : "—"}
+            </div>
+            <div className="text-[11px] text-muted-foreground mt-1">
+              Dari log token aktual API
+            </div>
+          </div>
+
+          <div className="p-5">
+            <div className="text-xs text-muted-foreground">Filter Anti-Duplikat</div>
+            <div className="font-mono text-2xl font-bold text-foreground mt-1">
+              {existingPostsCount.toLocaleString("id-ID")}
+            </div>
+            <div className="text-[11px] text-muted-foreground mt-1">
+              URL blog Satu Persen tersinkron
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {/* SCHEDULED ARTICLES (PRIMARY DELIVERABLE) */}
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <h2 className="font-serif text-2xl font-semibold text-foreground">
+              Artikel Hasil Jadwal Otomatis
+            </h2>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              Dihasilkan murni oleh Cron dari tiga hari berbeda tanpa editan manual, mencakup 3 kategori layanan.
+            </p>
+          </div>
+          <Badge variant="outline" className="font-mono text-[11px] w-fit">
+            {scheduledArticles.length} artikel terjadwal
+          </Badge>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-5">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Skor QA Rata-Rata</span>
-            <ShieldCheck className="w-4 h-4 text-sp-500" />
+        {scheduledArticles.length === 0 ? (
+          <Card className="border-dashed">
+            <CardContent className="p-10 text-center space-y-2">
+              <Clock className="w-5 h-5 text-muted-foreground mx-auto" />
+              <p className="text-sm font-medium text-foreground">
+                Menunggu eksekusi jadwal otomatis pertama
+              </p>
+              <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                Artikel dari jadwal 30 Des (Kesehatan Mental), 31 Des (Pengembangan Diri), dan 1 Jan (Perusahaan/B2B) akan otomatis tampil di sini.
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {scheduledArticles.map((article) => (
+              <Link key={article.id} href={`/articles/${article.slug}`} className="group block">
+                <Card className="h-full flex flex-col justify-between transition-colors hover:border-foreground/40">
+                  <CardContent className="p-5 space-y-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="success" className="font-mono text-[10px]">
+                        {formatWibDateOnly(article.scheduledDateWib || article.publishedAt)}
+                      </Badge>
+                      <Badge variant="secondary" className="text-[11px]">
+                        {categoryLabel(article.category)}
+                      </Badge>
+                    </div>
+                    <h3 className="font-serif text-lg font-semibold text-foreground group-hover:underline underline-offset-4 leading-snug line-clamp-2">
+                      {article.title}
+                    </h3>
+                    <p className="text-xs text-muted-foreground line-clamp-3 leading-relaxed">
+                      {article.directAnswer}
+                    </p>
+                  </CardContent>
+                  <div className="px-5 pb-5 pt-0 space-y-3">
+                    <Separator />
+                    {article.qaReport && (
+                      <div className="flex items-center justify-between font-mono text-[11px] text-muted-foreground">
+                        <span>SEO {article.qaReport.seoScore}</span>
+                        <span>AEO {article.qaReport.aeoScore}</span>
+                        <span>GEO {article.qaReport.geoScore}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between text-xs">
+                      <Badge variant={article.status === "ready_for_review" ? "outline" : "warning"}>
+                        {statusLabel(article.status)}
+                      </Badge>
+                      <span className="font-medium text-foreground inline-flex items-center gap-1">
+                        Baca <ArrowUpRight className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                  </div>
+                </Card>
+              </Link>
+            ))}
           </div>
-          <div className="text-2xl font-extrabold text-slate-900 mt-2">
-            {avgQa > 0 ? `${avgQa}/100` : "-"}
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Gabungan Rule-Based + LLM-as-Judge
-          </p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-5">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Rata-Rata Biaya / Artikel</span>
-            <Coins className="w-4 h-4 text-amber-500" />
-          </div>
-          <div className="text-2xl font-extrabold text-slate-900 mt-2">
-            {avgCostIdr > 0 ? formatIdr(avgCostIdr) : "-"}
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Dihitung dari log token aktual Gemini + Tavily
-          </p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-5">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Katalog Anti-Duplikat</span>
-            <Database className="w-4 h-4 text-indigo-500" />
-          </div>
-          <div className="text-2xl font-extrabold text-slate-900 mt-2">
-            {existingPostsCount.toLocaleString("id-ID")}
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            URL blog Satu Persen tersinkron dari sitemap
-          </p>
-        </div>
+        )}
       </section>
 
-      {/* NON-TECHNICAL VISUAL EXPLAINER & AUDIT STANDARD */}
-      <SystemExplainer />
-
-      {/* LIVE TRIGGER PANEL */}
+      {/* LIVE RUNNER PANEL */}
       <RunNowPanel
         pendingTopics={pendingTopics}
         initialActiveRunId={activeRun?.id || null}
@@ -197,138 +249,51 @@ export default async function DashboardPage() {
         maxManualRunsPerDay={maxManualRunsPerDay}
       />
 
-      {/* SCHEDULED ARTICLES SECTION (PRIMARY DELIVERABLE) */}
-      <section className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900">
-              Artikel Hasil Jadwal Otomatis (3 Hari Berbeda)
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-600">
-              Dihasilkan murni oleh jadwal harian 07:00 WIB tanpa editan manual, mencakup 3 kategori layanan Satu Persen.
-            </p>
-          </div>
-        </div>
+      {/* NON-TECHNICAL EXPLAINER & BEFORE-AFTER TABLE */}
+      <SystemExplainer />
 
-        {scheduledArticles.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
-            <Clock className="w-7 h-7 text-slate-400 mx-auto mb-2" />
-            <p className="text-sm font-semibold text-slate-700">
-              Menunggu eksekusi jadwal otomatis pertama (07:00 WIB)
-            </p>
-            <p className="text-xs text-slate-500 mt-1">
-              Artikel dari Cron 30 Des (Kesehatan Mental), 31 Des (Pengembangan Diri), dan 1 Jan (Perusahaan/B2B) akan tampil otomatis di sini.
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {scheduledArticles.map((article) => (
-              <Link
-                key={article.id}
-                href={`/articles/${article.slug}`}
-                className="group bg-white rounded-2xl border border-slate-200 hover:border-sp-500 hover:shadow-md transition p-5 flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                      Jadwal {formatWibDateOnly(article.scheduledDateWib || article.publishedAt)}
-                    </span>
-                    <span
-                      className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${categoryBadgeClass(
-                        article.category
-                      )}`}
-                    >
-                      {categoryLabel(article.category)}
-                    </span>
-                  </div>
-                  <h3 className="font-bold text-slate-900 group-hover:text-sp-600 transition leading-snug line-clamp-2">
-                    {article.title}
-                  </h3>
-                  <p className="text-xs text-slate-600 line-clamp-3 leading-relaxed">
-                    {article.directAnswer}
-                  </p>
-                </div>
-
-                <div className="pt-3 border-t border-slate-100 space-y-2">
-                  {article.qaReport && (
-                    <div className="flex items-center justify-between text-[11px] font-semibold">
-                      <span className="text-slate-500">QA Scorecard:</span>
-                      <div className="flex gap-1.5">
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                          SEO {article.qaReport.seoScore}
-                        </span>
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                          AEO {article.qaReport.aeoScore}
-                        </span>
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                          GEO {article.qaReport.geoScore}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between text-xs">
-                    <span
-                      className={`font-semibold px-2 py-0.5 rounded-full border text-[11px] ${statusBadgeClass(
-                        article.status
-                      )}`}
-                    >
-                      {statusLabel(article.status)}
-                    </span>
-                    <span className="text-sp-600 font-semibold inline-flex items-center gap-1">
-                      Baca &amp; Ekspor <ArrowRight className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* MANUAL / DEMO RUN ARTICLES */}
+      {/* MANUAL DEMO ARTICLES */}
       {manualArticles.length > 0 && (
         <section className="space-y-4">
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900">
-              Artikel Hasil Uji Coba Manual (&ldquo;Jalankan Sekarang&rdquo;)
+            <h2 className="font-serif text-xl font-semibold text-foreground">
+              Artikel Uji Coba Manual
             </h2>
-            <p className="text-xs text-slate-500">
-              Dipisahkan dari artikel terjadwal agar bukti 3 hari jadwal otomatis tetap jelas.
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Dipisahkan dari jadwal otomatis agar bukti 3 hari terjadwal tetap bersih.
             </p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {manualArticles.map((article) => (
-              <Link
-                key={article.id}
-                href={`/articles/${article.slug}`}
-                className="group bg-white rounded-2xl border border-slate-200 hover:border-sp-500 p-5 flex flex-col justify-between gap-3 transition"
-              >
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                      Manual &middot; {formatWibDateOnly(article.publishedAt)}
+              <Link key={article.id} href={`/articles/${article.slug}`} className="group block">
+                <Card className="h-full flex flex-col justify-between hover:border-foreground/40 transition-colors">
+                  <CardContent className="p-5 space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="outline" className="font-mono text-[10px]">
+                        Manual &middot; {formatWibDateOnly(article.publishedAt)}
+                      </Badge>
+                      <Badge variant="secondary" className="text-[11px]">
+                        {categoryLabel(article.category)}
+                      </Badge>
+                    </div>
+                    <h3 className="font-serif text-base font-semibold text-foreground group-hover:underline underline-offset-4 leading-snug">
+                      {article.title}
+                    </h3>
+                    <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
+                      {article.directAnswer}
+                    </p>
+                  </CardContent>
+                  <div className="px-5 pb-4 pt-0 flex items-center justify-between text-xs text-muted-foreground">
+                    <span className="font-mono text-[11px]">
+                      {article.qaReport
+                        ? `SEO ${article.qaReport.seoScore} · AEO ${article.qaReport.aeoScore} · GEO ${article.qaReport.geoScore}`
+                        : statusLabel(article.status)}
                     </span>
-                    <span
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${categoryBadgeClass(
-                        article.category
-                      )}`}
-                    >
-                      {categoryLabel(article.category)}
+                    <span className="font-medium text-foreground inline-flex items-center gap-0.5">
+                      Buka <ArrowUpRight className="w-3.5 h-3.5" />
                     </span>
                   </div>
-                  <h3 className="font-bold text-sm text-slate-900 group-hover:text-sp-600 leading-snug">
-                    {article.title}
-                  </h3>
-                  <p className="text-xs text-slate-600 line-clamp-2">{article.directAnswer}</p>
-                </div>
-                <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
-                  <span className="text-slate-500">
-                    {article.qaReport
-                      ? `SEO ${article.qaReport.seoScore} · AEO ${article.qaReport.aeoScore} · GEO ${article.qaReport.geoScore}`
-                      : statusLabel(article.status)}
-                  </span>
-                  <span className="text-sp-600 font-semibold">Buka →</span>
-                </div>
+                </Card>
               </Link>
             ))}
           </div>
