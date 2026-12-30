@@ -614,16 +614,60 @@
       }
     },
     {
-      "id": "node-writer-wait-fallback",
-      "name": "Wait 20s (503 Backoff)",
-      "type": "n8n-nodes-base.wait",
-      "typeVersion": 1.1,
+      "id": "node-writer-503-budget",
+      "name": "Check 503 Loop Budget (Max 4x)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         4920,
         480
       ],
       "parameters": {
-        "amount": 20,
+        "jsCode": "const base = $('Step 4: Build Brand-Aligned Writer Prompt').last().json;\nconst attemptNum = (typeof $runIndex === 'number' ? $runIndex : 0) + 1;\nconst maxLoops = 4;\nreturn [{\n  json: {\n    ...base,\n    writer503LoopCount: attemptNum,\n    canRetry38: attemptNum <= maxLoops,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-if-retry-38",
+      "name": "IF Retry 3.8 Flash Again?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        5140,
+        480
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-retry-38",
+              "leftValue": "={{ $json.canRetry38 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "node-writer-wait-fallback",
+      "name": "Wait 30s (503 Backoff)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4700,
+        660
+      ],
+      "parameters": {
+        "amount": 30,
         "unit": "seconds"
       }
     },
@@ -633,8 +677,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        5140,
-        480
+        5380,
+        560
       ],
       "retryOnFail": true,
       "maxTries": 5,
@@ -1186,18 +1230,47 @@
         ],
         [
           {
-            "node": "Wait 20s (503 Backoff)",
+            "node": "Check 503 Loop Budget (Max 4x)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Wait 20s (503 Backoff)": {
+    "Check 503 Loop Budget (Max 4x)": {
       "main": [
         [
           {
+            "node": "IF Retry 3.8 Flash Again?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Retry 3.8 Flash Again?": {
+      "main": [
+        [
+          {
+            "node": "Wait 30s (503 Backoff)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Step 4b: Gemini Fallback Writer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 30s (503 Backoff)": {
+      "main": [
+        [
+          {
+            "node": "Step 4: Gemini Writer Agent",
             "type": "main",
             "index": 0
           }
