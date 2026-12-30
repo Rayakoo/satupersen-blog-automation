@@ -593,6 +593,7 @@
       "retryOnFail": true,
       "maxTries": 5,
       "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
           "id": "REPLACE_WITH_YOUR_GEMINI_CREDENTIAL_ID",
@@ -607,6 +608,51 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({\n  contents: [{ role: 'user', parts: [{ text: $json.writerPrompt }] }],\n  generationConfig: {\n    temperature: 0.45,\n    responseMimeType: 'application/json',\n    maxOutputTokens: 8192\n  }\n}) }}",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "node-writer-wait-fallback",
+      "name": "Wait 20s (503 Backoff)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4920,
+        480
+      ],
+      "parameters": {
+        "amount": 20,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "node-writer-fallback-llm",
+      "name": "Step 4b: Gemini Fallback Writer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5140,
+        480
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_YOUR_GEMINI_CREDENTIAL_ID",
+          "name": "Gemini API Key"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $('Step 4: Build Brand-Aligned Writer Prompt').last().json.config.geminiFastModel }}:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  contents: [{ role: 'user', parts: [{ text: $('Step 4: Build Brand-Aligned Writer Prompt').last().json.writerPrompt }] }],\n  generationConfig: {\n    temperature: 0.45,\n    responseMimeType: 'application/json',\n    maxOutputTokens: 8192\n  }\n}) }}",
         "options": {
           "timeout": 180000
         }
@@ -1130,6 +1176,35 @@
       ]
     },
     "Step 4: Gemini Writer Agent": {
+      "main": [
+        [
+          {
+            "node": "Step 4: Parse & Deterministic Assembly",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait 20s (503 Backoff)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 20s (503 Backoff)": {
+      "main": [
+        [
+          {
+            "node": "Step 4b: Gemini Fallback Writer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 4b: Gemini Fallback Writer": {
       "main": [
         [
           {
