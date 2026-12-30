@@ -13,6 +13,7 @@ import {
   UserCheck,
   CheckCircle2,
   XCircle,
+  MinusCircle,
 } from "lucide-react";
 import type { FaqItem, ReferenceItem, InternalLinkItem, ImageAltItem } from "@/lib/exporter";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -129,6 +130,14 @@ function ScoreCard({
   const indicatorClass =
     score >= 85 ? "bg-emerald-600" : score >= 75 ? "bg-amber-600" : "bg-rose-600";
 
+  const deductions = reasons.filter(
+    (r) =>
+      /^\[\-\d+/.test(r.trim()) ||
+      /(belum|kurang|tidak sinkron|bermasalah|perlu perbaikan|di luar|terlarang|kaku)/i.test(r)
+  );
+  const strengths = reasons.filter((r) => !deductions.includes(r));
+  const missingPoints = Math.max(0, 100 - score);
+
   return (
     <Card className="flex flex-col">
       <CardHeader className="pb-3">
@@ -144,19 +153,50 @@ function ScoreCard({
         </div>
         <Progress value={score} indicatorClassName={indicatorClass} className="mt-3" />
       </CardHeader>
-      <CardContent className="pt-2">
-        <ul className="space-y-2 text-xs text-muted-foreground">
-          {reasons.length === 0 ? (
-            <li>Tidak ada catatan tambahan.</li>
-          ) : (
-            reasons.map((r, i) => (
-              <li key={i} className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
-                <span className="text-foreground/90 leading-relaxed">{r}</span>
-              </li>
-            ))
-          )}
-        </ul>
+      <CardContent className="pt-2 space-y-4">
+        <div className="space-y-2">
+          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            Kekuatan Terpenuhi
+          </div>
+          <ul className="space-y-1.5 text-xs">
+            {strengths.length === 0 ? (
+              <li className="text-muted-foreground">Tidak ada catatan tambahan.</li>
+            ) : (
+              strengths.map((r, i) => (
+                <li key={i} className="flex items-start gap-2">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                  <span className="text-foreground/90 leading-relaxed">{r}</span>
+                </li>
+              ))
+            )}
+          </ul>
+        </div>
+
+        {(deductions.length > 0 || missingPoints > 0) && (
+          <div className="rounded-md bg-amber-50/70 border border-amber-200/80 p-3 space-y-1.5">
+            <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-amber-900 font-semibold">
+              <span>Poin Pengurang &amp; Catatan Perbaikan</span>
+              {missingPoints > 0 && <span>-{missingPoints} poin</span>}
+            </div>
+            <ul className="space-y-1.5 text-xs text-amber-950">
+              {deductions.length > 0 ? (
+                deductions.map((d, i) => (
+                  <li key={i} className="flex items-start gap-2">
+                    <MinusCircle className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">{d}</span>
+                  </li>
+                ))
+              ) : (
+                <li className="flex items-start gap-2">
+                  <MinusCircle className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">
+                    Pengurangan {missingPoints} poin dari evaluasi editorial AI (ruang penyempurnaan gaya bahasa, kedalaman contoh lokal, atau ketajaman referensi sebelum tayang).
+                  </span>
+                </li>
+              )}
+            </ul>
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -458,7 +498,7 @@ export function ArticleDetailTabs({ article, qa }: ArticleViewProps) {
               <Card>
                 <CardHeader className="pb-4">
                   <CardTitle className="text-sm">
-                    Rincian Pemeriksaan Otomatis (60% Aturan Objektif + 40% Editor AI)
+                    Rincian Pemeriksaan Otomatis (40% Aturan Objektif + 60% Editor AI)
                   </CardTitle>
                   <CardDescription className="text-xs">
                     Semua indikator diperiksa oleh kode program sebelum artikel berstatus Siap Ditinjau.

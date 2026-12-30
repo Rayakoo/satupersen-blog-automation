@@ -42,7 +42,7 @@ const FLOW_STEPS = [
   {
     num: "05",
     title: "Quality Gate Ganda",
-    desc: "Dinilai oleh 60% aturan kode objektif + 40% auditor AI untuk SEO, AEO, dan GEO. Skor < 80 atau ada pelanggaran kritis memicu revisi otomatis (maks 2×).",
+    desc: "Dinilai oleh 40% aturan kode objektif + 60% auditor AI untuk SEO, AEO, dan GEO (lengkap dengan poin pengurang). Skor < 80 memicu revisi otomatis (maks 2×).",
   },
   {
     num: "06",

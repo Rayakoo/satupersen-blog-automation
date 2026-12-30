@@ -141,7 +141,7 @@ export default async function DashboardPage() {
               {avgQa > 0 ? `${avgQa}/100` : "—"}
             </div>
             <div className="text-[11px] text-muted-foreground mt-1">
-              60% aturan kode + 40% auditor AI
+              40% aturan kode + 60% auditor AI
             </div>
           </div>
 
