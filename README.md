@@ -1,95 +1,111 @@
 # Satu Persen Blog Automation (DEMO)
 
-Prototipe sistem automasi harian untuk menghasilkan artikel blog **Satu Persen** yang teroptimasi **SEO, AEO, dan GEO**, lengkap dengan *quality gate* ganda, *safety gate* kesehatan mental, dan mini app evaluasi non-teknis.
+Prototipe sistem automasi harian untuk menghasilkan artikel blog **Satu Persen** yang teroptimasi **SEO, AEO, dan GEO**, lengkap dengan *safety gate* kesehatan mental, cek anti-duplikasi terhadap 6.135 URL blog publik, *quality gate* ganda, dan mini app evaluasi ramah non-teknis.
 
-> **Batasan Demo:** Sistem berjalan sepenuhnya pada infrastruktur pribadi (VPS Coolify + n8n + PostgreSQL + Next.js), tidak menerbitkan apa pun ke `satupersen.net`, seluruh halaman diberi label **DEMO**, dan dilindungi `noindex, nofollow` (`X-Robots-Tag`, `<meta name="robots">`, dan `robots.txt`).
+- **Mini App Live (Demo, `noindex`):** https://satupersen.rafiananta.my.id
+- **Repositori & Ekspor Workflow Bersih (0 API Key):** https://github.com/Rayakoo/satupersen-blog-automation *(folder `/n8n`)*
+- **Batasan Demo:** Berjalan 100% di infrastruktur pribadi (Coolify VPS + n8n + PostgreSQL + Next.js), tidak menerbitkan apa pun ke `satupersen.net`, berlabel **DEMO**, dan dilindungi `noindex, nofollow` (`X-Robots-Tag`, `<meta name="robots">`, serta `/robots.txt`).
 
 ---
 
 ## 1. Diagram Alur Automasi
 
 ```mermaid
-flowchart LR
-    A["Cron 07:00 WIB (Asia/Jakarta)<br/>atau Tombol 'Jalankan Sekarang'"] --> B["1. Pilih Topik & Safety Gate<br/>(Regex + Gemini 3.5 Flash-Lite)"]
-    B -->|Bunuh diri / Self-harm| H1["STOP: Ditahan<br/>(held_high_risk)"]
-    B -->|Aman| C["2. Cek Duplikasi 2 Lapis<br/>(6.135 URL Sitemap + Semantic Intent)"]
-    C -->|Duplikat| H2["Lewati<br/>(skipped_duplicate)"]
-    C -->|Unik| D["3. Riset Kredibel & Verifikasi<br/>(Tavily + Ping HTTP 200)"]
-    D --> E["4. Writer Agent (Gemini 3.8 Flash)<br/>JSON Terstruktur + Injeksi Disclaimer 119"]
-    E --> F["5. Dual Quality Gate<br/>(Kode Deterministik + LLM-as-Judge)"]
-    F -->|"Skor < 80 / Critical Fail<br/>(maks 2x retry)"| E
-    F -->|Lolos / Habis Retry| G["6. Simpan ke PostgreSQL & Mini App<br/>Status: Siap Ditinjau + Biaya Aktual"]
-    E -.->|Node Crash / API 500| ERR["Error Handler Workflow<br/>Catat Error + Lepas Lock + Jadwal Besok Aman"]
+flowchart TD
+    T1["Schedule Trigger<br/>07:00 WIB (Asia/Jakarta)"] --> CFG["Pipeline Config & Init Run<br/>(PostgreSQL automation_runs)"]
+    T2["Mini App: 'Jalankan Sekarang'<br/>(Passcode + Rate Limit + Lock)"] -->|"POST Webhook<br/>(202 Accepted)"| CFG
+
+    CFG --> S1["Tahap 1: Pilih Topik & Safety Gate<br/>(Regex + Gemini 3.5 Flash-Lite)"]
+    S1 -->|"Bunuh diri / Self-harm"| HOLD1["STOP: Ditahan Manusia<br/>(held_high_risk)"]
+    S1 -->|Aman| S2["Tahap 2: Anti-Duplikasi 2 Lapis<br/>(6.135 URL Sitemap + Jaccard + Semantic Intent)"]
+
+    S2 -->|"Duplikat (Scheduled)"| LOOP1["Tandai skipped_duplicate<br/>Auto-Loop Topik Berikutnya (maks 3x)"]
+    LOOP1 --> S1
+    S2 -->|Unik| S3["Tahap 3: Grounded Research<br/>(Tavily Domain Whitelist + Ping HTTP 200)"]
+
+    S3 --> S4["Tahap 4: Writer Agent (Gemini 3.8 Flash)<br/>JSON Terstruktur + Karakter Satu Persen<br/>+ Injeksi Disclaimer 119 & Peninjau"]
+    S4 -->|"Error 503"| RETRY503["Wait 30s Backoff Loop (maks 4x)<br/>-> Fallback 3.5 Flash-Lite"]
+    RETRY503 --> S4
+
+    S4 --> S5["Tahap 5: Dual Quality Gate<br/>40% Kode Deterministik + 60% LLM-as-Judge<br/>(Skor SEO/AEO/GEO + Poin Pengurang)"]
+    S5 -->|"Skor < 80 / Critical Fail<br/>(maks 2x)"| S4
+    S5 -->|"Lolos (>= 80) / Habis Retry"| S6["Tahap 6: Simpan ke PostgreSQL & Mini App<br/>Status: Siap Ditinjau + Token & Biaya Aktual"]
+
+    S4 -.->|"Node Crash / Error Tak Terduga"| ERR["Error Handler Workflow<br/>Catat Error + Lepas Lock + Kembalikan Topik<br/>(Jadwal Besok Tetap Jalan)"]
 ```
 
 ---
 
-## 2. Temuan Audit Blog Satu Persen → Standar Kualitas Otomatis
+## 2. Dasar Standar Kualitas (Audit Nyata Blog Satu Persen)
 
-Dari audit teknis sopan (`scripts/audit-satupersen.mjs`, patuh `robots.txt` + jeda 1,5 detik) terhadap dua contoh di brief plus artikel terbaru:
-1. **`<title>` vs `<h1>` tidak sinkron** pada *Kapan overthinking perlu ditangani profesional* → di automasi dipaksa identik (`title === seoTitle === H1`).
-2. **Tag operasional CMS bocor ke JSON-LD publik** (`"blog-studio-konseling"`, `"blog-studio-day-..."`) & `abstract` terpotong kasar → JSON-LD dibangun secara deterministik dengan `keywords` semantik bersih dan `abstract` utuh.
-3. **Tidak ada FAQ, tidak ada Direct Answer di awal, H2 duplikat, dan hampir nol referensi eksternal** pada artikel *In-house training Palangkaraya* → automasi mewajibkan `directAnswer` tepat **40–60 kata**, minimal **3 H2 pertanyaan**, **4–5 FAQ + `FAQPage`**, zero H2 duplikat, dan minimal **2–4 sumber terverifikasi HTTP 200**.
-4. **Belum ada nama peninjau (`reviewedBy`)** dan **meta description terpotong elipsis `…`** pada artikel pembanding → untuk kesehatan mental otomatis menyuntikkan **`[menunggu peninjau dari Satu Persen]`** + disclaimer krisis **`119, tekan 8 (Healing119), atau IGD terdekat`** secara deterministik (bukan diserahkan ke kebebasan LLM).
+Melalui audit sopan ([scripts/audit-satupersen.mjs](scripts/audit-satupersen.mjs), patuh `robots.txt` + jeda 1,5 detik) terhadap 2 contoh di brief plus 1 artikel terbaru:
+
+| Temuan Audit di Blog Sekarang (Before) | Standar Otomatis di Sistem Ini (After) |
+| :--- | :--- |
+| `<title>` di Google berbeda dari `<h1>` halaman (*artikel overthinking*) | `title === seoTitle === H1` dikunci 100% sinkron oleh kode QA |
+| Tag internal CMS (`blog-studio-konseling`) bocor ke JSON-LD & `abstract` terpotong | JSON-LD dibangun deterministik (`BlogPosting`, `FAQPage`, `Organization`, `reviewedBy`) dengan `keywords` semantik bersih |
+| Artikel B2B (*Palangkaraya*) tanpa FAQ, pembuka basa-basi, H2 ganda, & minim referensi | Wajib `directAnswer` tepat **40–60 kata**, Key Takeaways, min. **3 H2 pertanyaan**, **4–5 FAQ**, nol H2 ganda, dan min. **2–5 sumber HTTP 200** |
+| Belum ada peninjau & disclaimer 119 hanya di footer global; artikel pembanding menautkan kompetitor | Injeksi deterministik `[menunggu peninjau dari Satu Persen]` + kotak **119 / Healing119 / IGD** di artikel kesehatan mental; internal link hanya dari whitelist layanan resmi Satu Persen |
 
 ---
 
 ## 3. Cara Menjalankan
 
-### A. Database & Workflow n8n
-1. Buat database PostgreSQL (`satupersen_blog`) dan jalankan [`sql/init.sql`](sql/init.sql) untuk membuat 7 tabel + seed layanan resmi Satu Persen + antrean topik.
-2. Buat 3 Credentials di n8n (tanpa API key di dalam JSON workflow):
+### A. Database & 3 Workflow n8n
+1. Buat database PostgreSQL (`satupersen_blog`) lalu jalankan [`sql/init.sql`](sql/init.sql) (7 tabel + seed layanan Satu Persen + antrean topik).
+2. Buat 3 Credentials di n8n (**tanpa API key di dalam file JSON**):
    - **Postgres:** koneksi internal ke `satupersen_blog`
    - **Header Auth (`Gemini API Key`):** `x-goog-api-key: <GEMINI_API_KEY>`
    - **Header Auth (`Tavily API Key`):** `Authorization: Bearer <TAVILY_API_KEY>`
-3. Import 3 workflow dari folder `n8n/`:
-   - `n8n/sync-existing-posts.json` → jalankan sekali untuk mengisi ~6.135 URL dari `sitemap.xml` ke `existing_posts`.
-   - `n8n/error-handler.json` → hubungkan di *Settings → Error Workflow* pada Main Pipeline.
-   - `n8n/main-pipeline.json` → pastikan timezone `Asia/Jakarta`, lalu **Publish**.
+3. Import 3 workflow dari folder [`n8n/`](n8n/):
+   - `sync-existing-posts.json` → jalankan 1× untuk mengisi ~6.135 URL dari `sitemap.xml` ke `existing_posts`.
+   - `error-handler.json` → hubungkan di *Workflow Settings → Error Workflow* pada Main Pipeline.
+   - `main-pipeline.json` → pastikan Timezone `Asia/Jakarta`, Cron `0 7 * * *`, lalu **Publish**.
 
 ### B. Mini App Next.js (`web/`)
 ```bash
 cd web
-cp .env.example .env   # isi DATABASE_URL, N8N_WEBHOOK_URL, DEMO_PASSCODE
+cp .env.example .env   # isi DATABASE_URL, N8N_WEBHOOK_URL, DEMO_PASSCODE, MAX_MANUAL_RUNS_PER_DAY
 npm install
 npm run build
 npm run start
 ```
-Untuk deploy di Coolify: gunakan `web/Dockerfile` dengan base directory `/web` dan pastikan opsi *Connect to Predefined Network* aktif agar terhubung ke PostgreSQL internal.
+Di Coolify: gunakan Build Pack `Dockerfile`, Base Directory `/web`, Port `3000`, dan aktifkan *Connect to Predefined Network* agar terhubung ke PostgreSQL internal.
 
 ---
 
-## 4. Arsitektur Model & Perkiraan Biaya per Artikel
+## 4. Biaya per Artikel & Arsitektur Hybrid Model
 
-Pipeline memakai pendekatan **Hybrid Model** agar kualitas Bahasa Indonesia empatik & akurasi sitasi tinggi namun tetap hemat biaya:
-- **Classifier & Semantic Dedup:** `gemini-3.5-flash-lite` (\$0,30 / 1M input, \$2,50 / 1M output)
-- **Writer Agent & LLM-as-Judge:** `gemini-3.8-flash` (\$0,75 / 1M input, \$3,75 / 1M output)
-- **Riset Web Terarah:** Tavily Search API (*free tier* 1.000 query/bln; estimasi tarif berbayar ~\$0,005/query)
+Sistem memakai **Hybrid Model** untuk menyeimbangkan kualitas Bahasa Indonesia empatik dan biaya operasional rendah:
+- **Writer Agent:** `gemini-3.8-flash` (\$0,75/1M input, \$3,75/1M output termasuk *thinking tokens*)
+- **Safety Gate, Semantic Dedup, LLM-as-Judge & Fallback:** `gemini-3.5-flash-lite` (\$0,30/1M input, \$2,50/1M output)
+- **Grounded Research:** Tavily Search API (*free tier* 1.000 query/bulan; simulasi tarif berbayar \$0,005/query)
 
-| Komponen per 1 Artikel | Estimasi Pemakaian | Estimasi Biaya (USD) | Estimasi Biaya (IDR, kurs 16.200) |
+| Komponen per 1 Artikel | Pemakaian Aktual | Simulasi Tarif Paid Tier (USD) | Simulasi Biaya (IDR, Rp16.200/USD) |
 | :--- | :--- | :---: | :---: |
-| Safety + Semantic Dedup (`3.5-flash-lite`) | ~2.000 in / ~300 out | \$0,0014 | ~Rp23 |
-| Writer + LLM-as-Judge (`3.8-flash`, 0–1x revisi) | ~12.000 in / ~4.500 out | \$0,0259 | ~Rp420 |
-| Tavily Authoritative Search | 1 query | \$0,0050 *(Rp0 di free tier)* | ~Rp81 |
-| **Total Estimasi / Artikel** | **~18.800 token** | **~\$0,027 – \$0,045** | **~Rp450 – Rp750** |
+| Safety Gate + Semantic Dedup (`3.5-flash-lite`) | ~1.500–2.500 token | \$0,001 – \$0,002 | ~Rp20 – Rp35 |
+| Writer (`3.8-flash`) + Judge (`3.5-flash-lite`) | ~9.000–14.000 token | \$0,018 – \$0,035 | ~Rp300 – Rp570 |
+| Tavily Authoritative Search | 1 query | \$0,005 *(Rp0 di free tier)* | ~Rp81 |
+| **Total per Artikel** | **~10.900 – 16.500 token** | **~\$0,023 – \$0,042** | **~Rp375 – Rp680** |
 
-*(Angka aktual per eksekusi tercatat otomatis di halaman **Riwayat & Biaya** pada mini app langsung dari `usageMetadata` API.)*
+> *Catatan transparansi:* Lingkungan demo berjalan di **Gemini Free Tier** (biaya riil Rp0), namun setiap run mencatat token aktual langsung dari `usageMetadata` API dan menghitung proyeksi biaya menggunakan tarif komersial *Paid Tier* resmi di halaman **Riwayat & Biaya (`/runs`)** agar realistis untuk skala produksi Satu Persen.
 
 ---
 
 ## 5. Kelemahan Jujur yang Diketahui
 
-1. **Verifikasi klinis tidak menggantikan psikolog:** Meski sumber diverifikasi HTTP 200 dan diaudit LLM-as-Judge, nuansa klinis psikologi Indonesia tetap membutuhkan peninjauan akhir manusia (psikolog ber-SIPP Satu Persen) sebelum tayang.
-2. **Akses paywall jurnal ilmiah:** Beberapa jurnal akademik mengembalikan HTTP 403/paywall saat di-ping sehingga otomatis gugur; sumber lebih banyak bertumpu pada abstrak PubMed/PMC, WHO, APA, dan institusi publik terbuka.
-3. **Deduplikasi berbasis sitemap slug:** Katalog `existing_posts` membaca URL & slug dari `sitemap.xml` (demi sopan tanpa *scrape* 6.135 halaman HTML penuh), sehingga perbandingan semantik menggunakan judul hasil inferensi slug + LLM, bukan isi paragraf penuh artikel lama.
-4. **Ilustrasi visual belum auto-render:** Sistem baru menghasilkan saran visual & `altText` SEO deskriptif; aset gambar final masih menunggu tim desain/stok foto.
+1. **Tidak menggantikan validasi klinis psikolog:** Meski sumber diverifikasi HTTP 200 dan diaudit AI, nuansa klinis psikologi Indonesia tetap memerlukan peninjauan akhir psikolog ber-SIPP sebelum diterbitkan.
+2. **Paywall jurnal ilmiah:** Jurnal berbayar yang mengembalikan HTTP 403 otomatis gugur saat verifikasi link, sehingga sumber lebih banyak bertumpu pada publikasi terbuka (PubMed/PMC, WHO, APA, Harvard Health, SHRM, HBR, CIPD).
+3. **Deduplikasi berbasis sitemap slug:** Untuk bersikap sopan tanpa *scrape* 6.135 halaman HTML penuh, katalog `existing_posts` mengindeks URL & judul hasil inferensi slug dari `sitemap.xml`, bukan seluruh isi paragraf artikel lama.
+4. **Ketergantungan stabilitas Free Tier API:** Pada trafik tinggi, `gemini-3.8-flash` sesekali mengembalikan `503` (telah dimitigasi dengan 5× retry + 30s backoff loop 4× + fallback ke `3.5-flash-lite`). Di produksi, akun *Paid Tier* akan jauh lebih stabil.
+5. **Ilustrasi visual belum auto-render:** Sistem menghasilkan saran visual & `altText` SEO deskriptif; aset gambar final masih diisi oleh tim desain/CMS.
 
 ---
 
 ## 6. Rencana Integrasi ke Blog Satu Persen (Jangka Panjang)
 
-Dari hasil audit, blog Satu Persen menggunakan **Nuxt.js + Ghost CMS (`hantu.satupersen.net`)**. Untuk menyambungkan automasi ini ke produksi tanpa risiko tayang tanpa review:
-1. **Ganti node akhir `Simpan ke DB Demo`** menjadi panggilan **Ghost Admin API (`POST /ghost/api/admin/posts/`)** dengan autentikasi JWT *Admin API Key* yang tersimpan di n8n Credentials, menggunakan `status: "draft"` secara permanen.
-2. **Alur Persetujuan Manusia (*Human-in-the-Loop*):** Khusus kategori Kesehatan Mental, artikel terkunci di status `draft` / `in_review` hingga psikolog Satu Persen meninjau, mengganti placeholder `[menunggu peninjau dari Satu Persen]` ke profil peninjau asli (mengisi `reviewedBy` di JSON-LD), lalu mempublikasikan.
-3. **Sinkronisasi Otomatis via Webhook Ghost:** Pasang webhook `post.published` dari Ghost CMS ke n8n untuk langsung memperbarui tabel `existing_posts` secara real-time, menggantikan kebutuhan *polling* `sitemap.xml`.
-4. **Internal Knowledge Base (Opsional):** Tambahkan indeks transkrip video YouTube resmi Satu Persen agar Writer Agent dapat menyisipkan rujukan edukasi internal Satu Persen secara natural di samping jurnal ilmiah.
+Hasil audit menunjukkan blog Satu Persen berjalan di **Nuxt.js + Ghost CMS (`hantu.satupersen.net`)**. Untuk menyambungkan automasi ini ke produksi tanpa mengubah kebiasaan kerja tim editorial:
+1. **Kirim sebagai Draft ke Ghost CMS:** Ganti node akhir `Simpan ke DB Demo` menjadi `POST /ghost/api/admin/posts/` via **Ghost Admin API** (autentikasi JWT di n8n Credentials) dengan `status: "draft"` permanen — **tidak pernah auto-publish**.
+2. **Human-in-the-Loop di Dashboard Ghost:** Editor dan psikolog meninjau draf + catatan perbaikan QA langsung di Ghost CMS, mengganti placeholder `[menunggu peninjau dari Satu Persen]` ke profil peninjau asli (mengisi `reviewedBy` JSON-LD), lalu menekan **Publish**.
+3. **Sinkronisasi Otomatis via Webhook:** Aktifkan webhook `post.published` dari Ghost ke n8n untuk langsung menambah artikel baru ke tabel `existing_posts` secara real-time.
+4. **Internal Knowledge Base (Opsional):** Indeks transkrip video YouTube resmi Satu Persen agar artikel dapat menyisipkan rujukan konten internal Satu Persen secara natural selain jurnal internasional.

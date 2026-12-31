@@ -2,6 +2,7 @@
 
 ## 1. Trigger Manual (Next.js → n8n Webhook)
 
+**Mini App Live:** `https://satupersen.rafiananta.my.id`
 **Endpoint n8n:** `POST https://n8n.rafiananta.my.id/webhook/sp-blog-trigger`
 **Header Wajib:**
 - `Content-Type: application/json`
