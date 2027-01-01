@@ -3,6 +3,8 @@
 Prototipe sistem automasi harian untuk menghasilkan artikel blog **Satu Persen** yang teroptimasi **SEO, AEO, dan GEO**, lengkap dengan *safety gate* kesehatan mental, cek anti-duplikasi terhadap 6.135 URL blog publik, *quality gate* ganda, dan mini app evaluasi ramah non-teknis.
 
 - **Mini App Live (Demo, `noindex`):** https://satupersen.rafiananta.my.id
+- **Video Demo (≤ 5 Menit):** https://drive.google.com/file/d/1U85tRPA4Of1QiuCGayXolCDXSXuWXuoR/view?usp=sharing
+- **Laporan & Bukti Pengujian Eksternal:** [docs/LAPORAN_BUKTI_TESTING.md](docs/LAPORAN_BUKTI_TESTING.md)
 - **Repositori & Ekspor Workflow Bersih (0 API Key):** https://github.com/Rayakoo/satupersen-blog-automation *(folder `/n8n`)*
 - **Batasan Demo:** Berjalan 100% di infrastruktur pribadi (Coolify VPS + n8n + PostgreSQL + Next.js), tidak menerbitkan apa pun ke `satupersen.net`, berlabel **DEMO**, dan dilindungi `noindex, nofollow` (`X-Robots-Tag`, `<meta name="robots">`, serta `/robots.txt`).
 

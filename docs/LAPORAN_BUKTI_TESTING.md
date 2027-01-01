@@ -2,6 +2,7 @@
 
 **Kandidat:** Rafi Ananta Nugraha  
 **Tanggal Pengumpulan:** 1 Januari 2027  
+**Video Demo (≤ 5 Menit):** https://drive.google.com/file/d/1U85tRPA4Of1QiuCGayXolCDXSXuWXuoR/view?usp=sharing  
 **Tujuan:** Tugas Kandidat Intern — Blog Automation (`finance@satupersen.net`, `tech@satupersen.net`, `business@satupersen.net`)
 
 ---
