@@ -88,17 +88,16 @@ Sistem memakai **Hybrid Model** untuk menyeimbangkan kualitas Bahasa Indonesia e
 | Tavily Authoritative Search | 1 query | \$0,005 *(Rp0 di free tier)* | ~Rp81 |
 | **Total per Artikel** | **~10.900 – 16.500 token** | **~\$0,023 – \$0,042** | **~Rp375 – Rp680** |
 
-> *Catatan transparansi:* Lingkungan demo berjalan di **Gemini Free Tier** (biaya riil Rp0), namun setiap run mencatat token aktual langsung dari `usageMetadata` API dan menghitung proyeksi biaya menggunakan tarif komersial *Paid Tier* resmi di halaman **Riwayat & Biaya (`/runs`)** agar realistis untuk skala produksi Satu Persen.
+
 
 ---
 
 ## 5. Kelemahan Jujur yang Diketahui
 
-1. **Tidak menggantikan validasi klinis psikolog:** Meski sumber diverifikasi HTTP 200 dan diaudit AI, nuansa klinis psikologi Indonesia tetap memerlukan peninjauan akhir psikolog ber-SIPP sebelum diterbitkan.
-2. **Paywall jurnal ilmiah:** Jurnal berbayar yang mengembalikan HTTP 403 otomatis gugur saat verifikasi link, sehingga sumber lebih banyak bertumpu pada publikasi terbuka (PubMed/PMC, WHO, APA, Harvard Health, SHRM, HBR, CIPD).
-3. **Deduplikasi berbasis sitemap slug:** Untuk bersikap sopan tanpa *scrape* 6.135 halaman HTML penuh, katalog `existing_posts` mengindeks URL & judul hasil inferensi slug dari `sitemap.xml`, bukan seluruh isi paragraf artikel lama.
-4. **Ketergantungan stabilitas Free Tier API:** Pada trafik tinggi, `gemini-3.8-flash` sesekali mengembalikan `503` (telah dimitigasi dengan 5× retry + 30s backoff loop 4× + fallback ke `3.5-flash-lite`). Di produksi, akun *Paid Tier* akan jauh lebih stabil.
-5. **Ilustrasi visual belum auto-render:** Sistem menghasilkan saran visual & `altText` SEO deskriptif; aset gambar final masih diisi oleh tim desain/CMS.
+1. **Paywall jurnal ilmiah:** Jurnal berbayar yang mengembalikan HTTP 403 otomatis gugur saat verifikasi link, sehingga sumber lebih banyak bertumpu pada publikasi terbuka (PubMed/PMC, WHO, APA, Harvard Health, SHRM, HBR, CIPD).
+2. **Deduplikasi berbasis sitemap slug:** Untuk bersikap sopan tanpa *scrape* 6.135 halaman HTML penuh, katalog `existing_posts` mengindeks URL & judul hasil inferensi slug dari `sitemap.xml`, bukan seluruh isi paragraf artikel lama. jadi jika isi konten sama namun slug berbeda bisa saja masih ada duplikasi mungkin bakal beda cerita kalau ada RAG yang menyambung ke database blog satupersen
+4. **Ketergantungan stabilitas Free Tier API:** Pada trafik tinggi, `gemini-3.8-flash` sesekali mengembalikan `503` (telah dimitigasi dengan 5× retry + 30s backoff loop 4× + fallback ke `3.5-flash-lite`). Di produksi, akun *Paid Tier* akan jauh lebih stabil. ini karena demo dan menggunakan free tier API jadi dikarenakan itu mendapat least priority sehingga kadang service unavailable dan karena auto retry dari n8n cuma mentok 5 kali per nodes jadi saya mengakalinya dengan cara membuat loop if (continue on error) dan jeda agar menunggu sampai model tersedia jika loop masih dibawah threshold maka akan dicoba lagi hingga melewati jika amsih tidak bisa maka dialihkan ke model 3.5, dan flow ini yang membuat flow otomasi dan generate jadi lama bisa sampai 30 menit. bakal beda cerita jika pakai api key berbayar yang pas as you go
+5. **Ilustrasi visual belum auto-render:** Sistem menghasilkan saran visual & `altText` SEO deskriptif; aset gambar final masih diisi oleh tim desain/CMS. 
 
 ---
 
