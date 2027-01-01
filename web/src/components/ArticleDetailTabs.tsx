@@ -231,92 +231,118 @@ export function ArticleDetailTabs({ article, qa }: ArticleViewProps) {
         </TabsTrigger>
       </TabsList>
 
-      {/* TAB 1: EDITORIAL BLOG VIEW */}
+      {/* TAB 1: BLOG VIEW (Authentic Satu Persen Blog Layout) */}
       <TabsContent value="blog">
-        <Card className="overflow-hidden">
-          <article className="max-w-3xl mx-auto px-6 sm:px-12 py-10 sm:py-12 space-y-8">
-            {/* Byline & Reviewer */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-border text-xs sm:text-sm text-muted-foreground">
-              <div className="space-y-0.5">
-                <div>
-                  Ditulis oleh <strong className="text-foreground font-semibold">{article.authorName}</strong>
-                </div>
-                <div className="font-mono text-[11px]">
-                  Terbit {article.publishedDateLabel} &middot; Diperbarui {article.updatedDateLabel} &middot;{" "}
-                  {article.wordCount} kata ({article.readingTimeMinutes} mnt baca)
-                </div>
-              </div>
-              <div className="inline-flex items-center gap-2.5 rounded-md bg-muted/60 border border-border px-3 py-2 text-xs">
-                <UserCheck className="w-4 h-4 text-foreground shrink-0" />
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">
-                    Peninjau Editorial
-                  </div>
-                  <div className="font-medium text-foreground">{article.reviewerPlaceholder}</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Direct Answer Box (AEO) */}
-            <div className="rounded-lg bg-muted/50 border-l-2 border-foreground px-5 py-4 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] uppercase tracking-wider font-semibold text-muted-foreground">
-                  Jawaban Singkat (AEO)
-                </span>
+        <Card className="overflow-hidden shadow-none border-border">
+          <article className="max-w-[740px] mx-auto px-5 sm:px-10 py-8 sm:py-12 space-y-7">
+            {/* Satu Persen Post Full Header */}
+            <header className="space-y-4 pb-6 border-b border-border">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="default" className="font-semibold">
+                  {article.primaryKeyword}
+                </Badge>
                 <Badge variant="outline" className="font-mono text-[11px]">
-                  {article.directAnswerWords} kata
+                  {article.wordCount} kata &middot; {article.readingTimeMinutes} menit baca
                 </Badge>
               </div>
-              <p className="text-foreground text-base leading-relaxed">{article.directAnswer}</p>
+
+              <h1 className="text-2xl sm:text-[2rem] font-extrabold text-foreground tracking-tight leading-[1.25]">
+                {article.title}
+              </h1>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 text-xs sm:text-sm text-muted-foreground">
+                <div className="space-y-0.5">
+                  <div className="font-semibold text-foreground">{article.authorName}</div>
+                  <div className="text-xs text-muted-foreground">
+                    Terbit {article.publishedDateLabel} &middot; Diperbarui {article.updatedDateLabel}
+                  </div>
+                </div>
+
+                <div className="inline-flex items-center gap-2 rounded-lg bg-accent/70 border border-border px-3 py-1.5 text-xs w-fit">
+                  <UserCheck className="w-4 h-4 text-foreground shrink-0" />
+                  <div>
+                    <span className="text-muted-foreground">Peninjau: </span>
+                    <strong className="text-foreground font-semibold">{article.reviewerPlaceholder}</strong>
+                  </div>
+                </div>
+              </div>
+            </header>
+
+            {/* Featured Hero Visual Suggestion (like Ghost featured image) */}
+            {article.imageAltSuggestions.length > 0 && (
+              <figure className="rounded-xl border border-border bg-muted/40 overflow-hidden">
+                <div className="px-5 py-6 flex items-start gap-3.5">
+                  <div className="w-10 h-10 rounded-lg bg-card border border-border flex items-center justify-center shrink-0">
+                    <ImageIcon className="w-5 h-5 text-muted-foreground" />
+                  </div>
+                  <div className="text-xs sm:text-sm space-y-1">
+                    <div className="font-semibold text-foreground">
+                      Saran Gambar Utama (Alt Text SEO)
+                    </div>
+                    <p className="text-muted-foreground leading-relaxed">
+                      &ldquo;{article.imageAltSuggestions[0].altText}&rdquo;
+                    </p>
+                    {article.imageAltSuggestions[0].caption && (
+                      <figcaption className="text-xs text-muted-foreground/80 pt-0.5">
+                        {article.imageAltSuggestions[0].caption}
+                      </figcaption>
+                    )}
+                  </div>
+                </div>
+              </figure>
+            )}
+
+            {/* Direct Answer Lead Paragraph (AEO 40-60 words — above the fold like Satu Persen latest articles) */}
+            <div className="rounded-xl bg-accent/50 border-l-4 border-primary px-5 py-4 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-primary-foreground">
+                  Ringkasan Jawaban (AEO)
+                </span>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {article.directAnswerWords} kata
+                </span>
+              </div>
+              <p className="text-foreground text-[15px] sm:text-base leading-[1.8] font-medium">
+                {article.directAnswer}
+              </p>
             </div>
 
-            {/* Key Takeaways */}
+            {/* Key Takeaways Box */}
             {article.keyTakeaways.length > 0 && (
-              <div className="rounded-lg border border-border bg-card p-5 space-y-3">
-                <h2 className="font-mono text-xs uppercase tracking-wider font-semibold text-muted-foreground">
-                  Key Takeaways
-                </h2>
-                <ul className="space-y-2 text-sm text-foreground">
+              <section className="rounded-xl border border-border bg-muted/25 p-5 sm:p-6 space-y-3">
+                <h2 className="text-base font-bold text-foreground">Key Takeaways</h2>
+                <ul className="space-y-2.5 text-sm text-foreground/90">
                   {article.keyTakeaways.map((point, idx) => (
                     <li key={idx} className="flex items-start gap-3">
-                      <span className="font-mono text-xs font-semibold text-muted-foreground mt-0.5">
-                        0{idx + 1}
+                      <span className="w-5 h-5 rounded-full bg-primary text-primary-foreground font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                        {idx + 1}
                       </span>
                       <span className="leading-relaxed">{point}</span>
                     </li>
                   ))}
                 </ul>
-              </div>
+              </section>
             )}
 
-            {/* Image Alt Text Suggestion */}
-            {article.imageAltSuggestions.length > 0 && (
-              <figure className="rounded-lg border border-dashed border-border bg-muted/30 p-4 flex items-start gap-3">
-                <ImageIcon className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
-                <div className="text-xs space-y-1 text-muted-foreground">
-                  <div className="font-semibold text-foreground">Saran Ilustrasi &amp; Alt Text SEO</div>
-                  <p>
-                    <strong className="text-foreground">Alt Text:</strong> &ldquo;{article.imageAltSuggestions[0].altText}&rdquo;
-                  </p>
-                  {article.imageAltSuggestions[0].caption && (
-                    <figcaption>Caption: {article.imageAltSuggestions[0].caption}</figcaption>
-                  )}
-                </div>
-              </figure>
-            )}
-
-            {/* Rendered Markdown Body */}
+            {/* Main Article Body (Satu Persen Manrope readability) */}
             <div
-              className="prose prose-stone max-w-none prose-headings:font-serif prose-headings:font-semibold prose-h2:text-2xl prose-h2:mt-10 prose-h3:text-lg prose-p:leading-[1.8] prose-a:text-foreground prose-a:underline prose-a:decoration-primary prose-a:decoration-2 prose-a:underline-offset-4 hover:prose-a:opacity-80 prose-table:text-sm prose-th:bg-muted/60"
+              className="prose prose-stone max-w-none prose-headings:font-bold prose-headings:tracking-tight prose-h2:text-[1.45rem] prose-h2:mt-9 prose-h2:mb-3 prose-h3:text-lg prose-h3:mt-6 prose-p:text-[15.5px] prose-p:leading-[1.85] prose-li:leading-[1.8] prose-a:text-foreground prose-a:font-semibold prose-a:underline prose-a:decoration-primary prose-a:decoration-2 prose-a:underline-offset-4 hover:prose-a:opacity-80 prose-table:text-sm prose-th:bg-muted/60"
               dangerouslySetInnerHTML={{ __html: article.bodyHtml }}
             />
 
-            {/* Internal Links (Verified Satu Persen Services) */}
+            {/* Satu Persen Service CTA Banner (Placed right before FAQ, matching satupersen.net/blog) */}
             {article.internalLinks.length > 0 && (
-              <div className="rounded-lg border border-border bg-muted/30 p-5 space-y-3">
-                <h2 className="font-mono text-xs uppercase tracking-wider font-semibold text-muted-foreground">
-                  Layanan Satu Persen Terkait
-                </h2>
+              <section className="rounded-xl border border-border bg-accent/60 p-5 sm:p-6 space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <img
+                    src="/satupersen-logo.svg"
+                    alt="Satu Persen"
+                    className="h-5 w-auto"
+                  />
+                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    Layanan Satu Persen yang Relevan
+                  </span>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {article.internalLinks.map((lnk, idx) => (
                     <a
@@ -324,47 +350,56 @@ export function ArticleDetailTabs({ article, qa }: ArticleViewProps) {
                       href={lnk.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="rounded-md bg-card border border-border hover:border-foreground/40 p-3.5 block transition-colors group"
+                      className="rounded-lg bg-card border border-border hover:border-foreground/40 p-4 block transition-colors group"
                     >
-                      <div className="text-sm font-semibold text-foreground group-hover:underline flex items-center justify-between gap-2">
+                      <div className="text-sm font-bold text-foreground group-hover:underline flex items-center justify-between gap-2">
                         <span>{lnk.anchorText}</span>
                         <ExternalLink className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                       </div>
                       {lnk.reason && (
-                        <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{lnk.reason}</p>
+                        <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
+                          {lnk.reason}
+                        </p>
                       )}
                     </a>
                   ))}
                 </div>
-              </div>
+              </section>
             )}
 
-            {/* Radix Accordion FAQ */}
+            {/* FAQ Section (Pertanyaan yang sering ditanyakan — placed after CTA banner like satupersen.net/blog) */}
             {article.faqs.length > 0 && (
               <section className="space-y-3 pt-4 border-t border-border">
-                <h2 className="font-serif text-2xl font-semibold text-foreground">
-                  Pertanyaan yang Sering Ditanyakan
+                <h2 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
+                  Pertanyaan yang sering ditanyakan
                 </h2>
-                <Accordion type="single" collapsible defaultValue="faq-0" className="border-t border-border">
+                <Accordion
+                  type="single"
+                  collapsible
+                  defaultValue="faq-0"
+                  className="border-t border-border"
+                >
                   {article.faqs.map((faq, idx) => (
                     <AccordionItem key={idx} value={`faq-${idx}`}>
-                      <AccordionTrigger>{faq.question}</AccordionTrigger>
-                      <AccordionContent>{faq.answer}</AccordionContent>
+                      <AccordionTrigger className="text-sm sm:text-[15.5px] font-semibold">
+                        {faq.question}
+                      </AccordionTrigger>
+                      <AccordionContent className="text-sm text-foreground/85 leading-[1.75]">
+                        {faq.answer}
+                      </AccordionContent>
                     </AccordionItem>
                   ))}
                 </Accordion>
               </section>
             )}
 
-            {/* Verified References */}
+            {/* Verified References (placed right after FAQ like satupersen.net/blog) */}
             {article.references.length > 0 && (
               <section className="space-y-3 pt-4 border-t border-border">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-serif text-xl font-semibold text-foreground">
-                    Referensi Terverifikasi
-                  </h2>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-lg sm:text-xl font-bold text-foreground">Referensi</h2>
                   <Badge variant="success" className="font-mono text-[11px]">
-                    {article.references.length} URL HTTP 200
+                    {article.references.length} sumber HTTP 200
                   </Badge>
                 </div>
                 <ol className="space-y-2.5 text-sm">
@@ -372,7 +407,7 @@ export function ArticleDetailTabs({ article, qa }: ArticleViewProps) {
                     <li
                       key={idx}
                       id={`ref-${idx + 1}`}
-                      className="scroll-mt-24 rounded-md border border-border bg-muted/20 p-3.5 space-y-1 target:ring-2 target:ring-primary"
+                      className="scroll-mt-24 rounded-lg border border-border bg-muted/20 p-3.5 space-y-1 target:ring-2 target:ring-primary"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div>
@@ -414,13 +449,23 @@ export function ArticleDetailTabs({ article, qa }: ArticleViewProps) {
               </section>
             )}
 
-            {/* Crisis Disclaimer */}
+            {/* Crisis Disclaimer Block (placed at bottom matching satupersen.net/blog) */}
             {article.hasCrisisDisclaimer && article.crisisDisclaimerText && (
-              <Alert variant="destructive">
-                <AlertOctagon className="h-4 w-4" />
-                <AlertTitle>Disclaimer Krisis Kesehatan Mental</AlertTitle>
-                <AlertDescription>{article.crisisDisclaimerText}</AlertDescription>
-              </Alert>
+              <section className="rounded-xl bg-rose-50/90 border border-rose-200 p-5 space-y-1.5">
+                <div className="flex items-center gap-2 text-rose-900 font-bold text-sm">
+                  <AlertOctagon className="h-4 w-4 text-rose-700 shrink-0" />
+                  <span>Disclaimer</span>
+                </div>
+                <p className="text-xs sm:text-sm text-rose-950 leading-relaxed">
+                  {article.crisisDisclaimerText}{" "}
+                  <a
+                    href="tel:119"
+                    className="font-bold underline underline-offset-2 text-rose-900"
+                  >
+                    Hubungi 119 (tekan 8 / Healing119)
+                  </a>
+                </p>
+              </section>
             )}
           </article>
         </Card>

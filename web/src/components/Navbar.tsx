@@ -31,18 +31,24 @@ export function Navbar() {
       </div>
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-        <Link href="/" className="flex items-center gap-3 group">
-          <span className="w-8 h-8 rounded-md bg-foreground text-background font-mono text-xs font-bold flex items-center justify-center tracking-tighter">
-            1%
-          </span>
-          <div className="leading-tight">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-foreground text-sm tracking-tight">
-                Satu Persen Editorial
+        <Link href="/" className="flex items-center gap-2.5 group">
+          <img
+            src="/satupersen-logo.svg"
+            alt="Logo Satu Persen"
+            className="h-7 w-auto object-contain"
+          />
+          <div className="h-5 w-px bg-border hidden sm:block" />
+          <div className="leading-tight hidden sm:block">
+            <div className="flex items-center gap-1.5">
+              <span className="font-semibold text-foreground text-xs tracking-tight">
+                Blog Automation
               </span>
+              <Badge variant="default" className="font-mono text-[9px] px-1.5 py-0">
+                DEMO
+              </Badge>
             </div>
-            <p className="text-[11px] text-muted-foreground hidden sm:block">
-              Blog Automation &middot; SEO / AEO / GEO
+            <p className="text-[10px] text-muted-foreground">
+              SEO &middot; AEO &middot; GEO
             </p>
           </div>
         </Link>

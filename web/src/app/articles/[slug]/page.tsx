@@ -58,9 +58,9 @@ export default async function ArticlePage({
             </Badge>
           </div>
 
-          <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-foreground tracking-tight leading-[1.15]">
-            {article.title}
-          </h1>
+          <p className="text-sm font-semibold text-muted-foreground">
+            Pratinjau Artikel &amp; Hasil Pemeriksaan
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">

@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans, Newsreader, JetBrains_Mono } from "next/font/google";
+import { Manrope, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/Navbar";
 
-const fontSans = Plus_Jakarta_Sans({
+const fontSans = Manrope({
   subsets: ["latin"],
   variable: "--font-sans",
   display: "swap",
 });
 
-const fontSerif = Newsreader({
+const fontSerif = Manrope({
   subsets: ["latin"],
   variable: "--font-serif",
   display: "swap",
